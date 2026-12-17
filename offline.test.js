@@ -73,8 +73,9 @@ async function testSettings() {
     context.biliDmSettings.watchSettings(values=>results.push(values.threshold),()=>results.push('failed'))
   }
   start(undefined)
-  start({local:{},onChanged:{addListener(){throw Error('Extension context invalidated')}}})
-  assert.deepEqual(results,['failed','failed'])
+  start({local:{get(){throw Error('unexpected read')}}})
+  start({local:{get(){}},onChanged:{addListener(){throw Error('Extension context invalidated')}}})
+  assert.deepEqual(results,['failed','failed','failed'])
 
   let changed, resolveFirst
   const first = new Promise(resolve=>resolveFirst=resolve)
@@ -85,7 +86,7 @@ async function testSettings() {
   changed({threshold:{}},'local')
   resolveFirst({threshold:90})
   await new Promise(resolve=>setImmediate(resolve))
-  assert.deepEqual(results,['failed','failed',74])
+  assert.deepEqual(results,['failed','failed','failed',74])
   delete runtime.id
   changed({autoSkip:{}},'local')
   assert.equal(reads,2)
