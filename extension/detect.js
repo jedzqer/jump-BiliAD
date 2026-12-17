@@ -58,10 +58,11 @@ function anchor({at,text,user}) {
   const landed = /欢迎回来|着陆|落地|降落成功|空降成功|精准降落|空降部队|正片继续|回到正片|广告结束|恰饭结束|正片开始/.test(s)
   const confirm = landed || (thanks && (engineer || !!m))
   const plain = m && !normalized.replace(m[0],'').replace(/[!。,.~，]/g,'')
-  const start = !!m && !thanks && !landed && to-at>=6 && to-at<=240 && (plain || engineer || ad)
+  const aviation = /空中女[皇王]|波音/.test(s) && !!m && /^\d{3,4}$/.test(m[0]) && !engineer
+  const start = !!m && !thanks && !landed && to-at>=6 && to-at<=240 && (plain || engineer || ad || aviation)
   const phrase = !m && !ad && !confirm && /^(?!.*(.)\1\1)[一-龥]{4,12}$/.test(s) ? s : null
-  const numeric = !!plain && /^\d+$/.test(m[0])
-  if (start || confirm || phrase || (ad && !m)) return {at,text,user,to,start,confirm,ad,engineer,phrase,numeric}
+  const numeric = aviation || !!plain && /^\d+$/.test(m[0])
+  if (start || confirm || phrase || (ad && !m)) return {at,text,user,to,start,confirm,ad,engineer,phrase,numeric,aviation}
 }
 
 function midpoint(list) {
@@ -89,7 +90,7 @@ function heatPeaks(data,duration) {
 
 function matchPeaks(heat,at,to) {
   if (!heat || heat.step>35) return []
-  const radius = Math.min(22,Math.max(5,heat.step*0.8))
+  const radius = Math.min(22,Math.max(5,Math.ceil(heat.step*0.8)))
   const nearest = (t,window) => heat.peaks.filter(p=>Math.abs(p-t)<=window)
     .sort((a,b)=>Math.abs(a-t)-Math.abs(b-t))[0]
   // Viewers may start seeking a few seconds after the first timestamp.
@@ -121,7 +122,9 @@ function confidence(before,after,nearby,peaks,indirect,conflictPenalty,warnings,
 
 function detect(rows,heat) {
   const sorted = [...rows].sort((a,b)=>a.at-b.at)
-  const starts = sorted.filter(r=>r.start)
+  const reported = sorted.filter(r=>r.start)
+  const starts = reported.filter(r=>!r.aviation || reported.some(other=>other.engineer &&
+    other.user!==r.user && Math.abs(other.at-r.at)<=30 && Math.abs(other.to-r.to)<=1))
   const ends = sorted.filter(r=>r.confirm)
   const context = sorted.filter(r=>r.ad && !r.confirm && r.to===null)
   const warnings = sorted.filter(r=>r.warning)
@@ -146,7 +149,8 @@ function detect(rows,heat) {
     const sources = [...before.values()]
     const explicit = sources.filter(r=>!r.numeric)
     const target = midpoint((explicit.length ? explicit : sources).map(r=>r.to))
-    const peaks = matchPeaks(heat,first.at,target)
+    let peaks = matchPeaks(heat,first.at,target)
+    if (!peaks.length && explicit.length) peaks = matchPeaks(heat,midpoint(sources.map(r=>r.at)),target)
     const assisted = before.size===1
     if (assisted && (!peaks.length || !(first.engineer || first.ad))) continue
     const after = new Map()
@@ -169,7 +173,9 @@ function detect(rows,heat) {
     let indirect = after.size<2, manualOnly = false
     if (assisted && (indirect || !nearby.length)) continue
     if (indirect) {
-      if (engineers<2) continue
+      const heatSupport = peaks.length && engineers && nearby.length && sources.length>=2 &&
+        sources.every(r=>(r.engineer || r.aviation) && Math.abs(r.to-target)<=1)
+      if (engineers<2 && !heatSupport) continue
       const phrases = new Map()
       for (const r of sorted) {
         if (!r.phrase || Math.abs(r.at-target)>4 || before.has(r.user) || nearby.some(a=>a.user===r.user)) continue
@@ -182,7 +188,7 @@ function detect(rows,heat) {
         for (const [id,r] of repeated) after.set(id,r)
       } else {
         const [end] = after.values()
-        if (!end?.engineer || end.to===null) continue
+        if (!heatSupport && (!end?.engineer || end.to===null)) continue
         indirect = false
         manualOnly = true
       }

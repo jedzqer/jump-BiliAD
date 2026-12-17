@@ -116,13 +116,26 @@
         return Number(mode)<=6 ? [{at:Number(at),user,text:node.textContent}] : []
       })
       const anchors = rows.map(anchor).filter(Boolean)
+      if (s!==state) return
+      if (supplement && s.duration>360) {
+        s.extra = anchors
+        refreshHits(s)
+        return
+      }
       if (supplement && !detect(anchors,s.heat).some(h=>!s.hits.length || !h.manualOnly)) return
       s.rows = anchors
       s.total = rows.length
       s.xml = true
+      s.extra = null
       s.error = ''
       s.hits = detect(s.rows,s.heat)
     } catch(e) { if (!supplement) s.error = '备用弹幕读取失败 · '+e.message }
+  }
+  function refreshHits(s) {
+    s.hits = detect(s.extra ? s.rows.concat(s.extra) : s.rows,s.heat)
+    if (s.duration>360 && !s.xml && !s.extra && s.rows.some(r=>r.start &&
+        (r.engineer || r.aviation) && !s.hits.some(h=>Math.abs(h.to-r.to)<=4)))
+      s.supplement ??= loadXml(s,true)
   }
   async function load(s,index) {
     if (s.xml) return
@@ -134,7 +147,7 @@
       if (s!==state || s.xml) return
       s.total += rows.length
       s.rows.push(...rows.map(anchor).filter(Boolean))
-      s.hits = detect(s.rows,s.heat)
+      refreshHits(s)
       s.done++
       // Short videos can have a sampled segment even when the request succeeds.
       if (s.duration<=360 && !s.hits.some(h=>!h.manualOnly) && s.rows.some(r=>r.start && r.engineer))
@@ -158,7 +171,7 @@
     if (s!==state) return
     s.heatStatus = s.heat ? '高能进度条 · 每 '+s.heat.step+' 秒采样' : '高能进度条不可用，仅用弹幕'
     console.info('[弹幕工程师] '+s.heatStatus)
-    s.hits = detect(s.rows,s.heat)
+    refreshHits(s)
   }
   async function init(s) {
     const [id,p] = s.key.split('/')
@@ -306,7 +319,7 @@
     const title = s.error?'读取遇到问题':!s.cid?'正在读取视频信息':!ready?
       (s.video?'正在分析弹幕':'等待播放器就绪'):s.hits.length?'发现 '+s.hits.length+' 处跳转提示':'已读弹幕中暂无可靠提示'
     const info = [s.error, s.cid && 'CID '+s.cid,
-      ready && (s.xml?'备用弹幕':'已读 '+s.done+' 段')+' · '+s.total+' 条弹幕',s.heatStatus].filter(Boolean).join('\n')
+      ready && (s.xml?'备用弹幕':'已读 '+s.done+' 段')+' · '+s.total+' 条弹幕'+(s.extra?' · 已补读备用弹幕':''),s.heatStatus].filter(Boolean).join('\n')
     return {key,state:s.error?'error':ready?'ready':'idle',title,info,items,command:s.error?'retry':'pause'}
   }
   chrome.runtime.onMessage.addListener((request,sender,reply)=>{

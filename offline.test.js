@@ -8,6 +8,14 @@ require('./extension/settings')
 const {timing} = globalThis.biliDmSettings
 
 function testEvidence() {
+  const flight = [[380.544,'747工程是辆好车'],[384.379,'永远的空中女皇747'],[402.117,'甲方大大催更']]
+    .map(([at,text],i)=>anchor({at,text,user:String(i+1)}))
+  const coarse = {step:21,peaks:[399,462]}
+  assert.equal(detect(flight,coarse)[0].to,467)
+  assert.equal(detect(flight,coarse)[0].manualOnly,true)
+  assert.deepEqual(detect(flight,null),[])
+  assert.deepEqual(detect(flight.slice(1),coarse),[])
+  assert.deepEqual(detect(flight.slice(0,2),coarse),[])
   for (const [score,delay,until] of [[100,0,10],[85,0,10],[84,2,14],[60,2,14],[59,4,18],[0,4,18]])
     assert.deepEqual(timing({score,last:0,to:100}),{delay,until})
   const match = data=>detect(data.map(([at,text],i)=>anchor({at,text,user:(i+1).toString(16)})).filter(Boolean))[0]
