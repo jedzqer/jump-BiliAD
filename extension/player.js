@@ -1,9 +1,8 @@
 (() => {
   if (!globalThis.chrome?.runtime?.id) return
   let state, held = false
-  const {defaults,watchSettings} = globalThis.biliDmSettings
+  const {defaults,watchSettings,timing,keyNames} = globalThis.biliDmSettings
   let settings = defaults
-  watchSettings(values=>settings=values,()=>settings=defaults)
   const markers = new Map()
   function paintRanges(video,hits) {
     const duration = video?.duration
@@ -43,7 +42,7 @@
   const undo = document.createElement('button')
   undo.id = 'dm-engineer-undo'
   undo.type = 'button'
-  undo.setAttribute('aria-keyshortcuts','Alt+Z')
+  let undoFrom
   undo.style.cssText = 'position:absolute;bottom:68px;right:18px;z-index:2147483647;background:#191929ed;color:white;border:0;padding:12px;border-radius:10px;cursor:pointer;font:14px system-ui;pointer-events:auto;box-shadow:0 3px 14px #0004'
   let undoTimer
   function clearUndo() {
@@ -53,22 +52,38 @@
   }
   function showUndo(s,video,parent,from,to) {
     clearUndo()
-    undo.textContent = '↶ 撤销跳转 · 返回 '+stamp(from)+'　Alt + Z'
-    undo.title = '已跳至 '+stamp(to)+'，6 秒内可撤销'
+    undoFrom = from
+    updateUndoLabel()
+    undo.title = '已跳至 '+stamp(to)+'，'+settings.undoSeconds+' 秒内可撤销'
     undo.onclick = event=>{
       event.stopPropagation()
       if (s===state && s.key===route() && video===s.video) video.currentTime = from
       clearUndo()
     }
     parent.append(undo)
-    undoTimer = setTimeout(clearUndo,6000)
+    undoTimer = setTimeout(clearUndo,settings.undoSeconds*1000)
   }
   const box = document.createElement('div')
   box.id = 'dm-engineer'
   box.style.cssText = 'position:absolute;right:18px;bottom:68px;z-index:2147483647;pointer-events:auto'
   const ui = box.attachShadow({mode:'open'})
-  ui.innerHTML = '<style>div{display:flex;align-items:center;background:#121823ed;border:1px solid #ffffff30;border-radius:12px;padding:6px;box-shadow:0 4px 20px #0003}button{background:none;border:none;color:white;font:14px/24px system-ui;cursor:pointer;padding:6px 9px}button:focus-visible{outline:2px solid white;border-radius:6px}button:hover{color:#ff98bd}b{color:#ff98bd}kbd{background:#ffffff24;border-radius:5px;padding:3px 6px}</style><div><button><kbd>回车</kbd> 跳过疑似广告 → <b></b></button><button aria-label="忽略">×</button></div>'
+  ui.innerHTML = '<style>div{display:flex;align-items:center;background:#121823ed;border:1px solid #ffffff30;border-radius:12px;padding:6px;box-shadow:0 4px 20px #0003}button{background:none;border:none;color:white;font:14px/24px system-ui;cursor:pointer;padding:6px 9px}button:focus-visible{outline:2px solid white;border-radius:6px}button:hover{color:#ff98bd}b{color:#ff98bd}kbd{background:#ffffff24;border-radius:5px;padding:3px 6px}</style><div><button><kbd>回车</kbd> <span>跳过疑似广告</span> → <b></b></button><button aria-label="取消跳转" aria-keyshortcuts="Escape"><kbd>Esc</kbd> ×</button></div>'
   const buttons = ui.querySelectorAll('button')
+  function updateUndoLabel() {
+    undo.textContent = '↶ 撤销跳转 · 返回 '+stamp(undoFrom)+'　'+keyNames[settings.undoKey]
+  }
+  function applySettings(values) {
+    settings = values
+    const jump = [values.jumpKey,values.extraKey].filter(Boolean)
+    const ariaKey = code=>code.startsWith('Key') || code.startsWith('Digit') ? keyNames[code] : code
+    buttons[0].querySelector('kbd').textContent = jump.map(code=>keyNames[code]).join('/')
+    buttons[0].setAttribute('aria-keyshortcuts',jump.map(ariaKey).join(' '))
+    buttons[1].querySelector('kbd').textContent = keyNames[values.cancelKey]
+    buttons[1].setAttribute('aria-keyshortcuts',ariaKey(values.cancelKey))
+    undo.setAttribute('aria-keyshortcuts',ariaKey(values.undoKey))
+    if (undo.isConnected) updateUndoLabel()
+  }
+  watchSettings(applySettings,()=>applySettings(defaults))
   function route() {
     const params = new URLSearchParams(location.search)
     let id = location.pathname.match(/^\/video\/(av\d+|BV\w+)/i)?.[1]
@@ -182,32 +197,29 @@
   box.addEventListener('click',e=>e.stopPropagation())
   buttons.forEach((b,i)=>b.onclick=()=>accept(i===0))
   window.addEventListener('keydown',e=>{
-    if (undo.isConnected && e.altKey && e.code==='KeyZ' && !e.ctrlKey && !e.shiftKey &&
-        !e.metaKey && !e.repeat && !e.isComposing) {
-      const el = e.composedPath()[0]
-      if (el.isContentEditable || el.closest?.('input,textarea,select,[role=textbox]')) return
+    if (held===e.code) {
       e.preventDefault()
       e.stopImmediatePropagation()
-      undo.click()
       return
     }
-    if (e.code!=='Enter' && e.code!=='Space') return
-    if (!held) {
-      const el = e.composedPath()[0]
-      if (e.repeat || e.isComposing || e.ctrlKey || e.altKey || e.shiftKey || e.metaKey ||
-          el.isContentEditable || el.closest?.('input,textarea,select,button,[role=textbox]') || !active()) return
-      held = true
-      accept(true)
-    }
+    if (held || !e.code || e.repeat || e.isComposing || e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return
+    const revert = undo.isConnected && e.code===settings.undoKey
+    const jump = e.code===settings.jumpKey || e.code===settings.extraKey
+    if (!revert && (!(jump || e.code===settings.cancelKey) || !active())) return
+    const el = e.composedPath()[0]
+    if (el.isContentEditable || el.closest?.('input,textarea,select,[role=textbox]') ||
+        (jump && el.closest?.('button'))) return
+    held = e.code
     e.preventDefault()
     e.stopImmediatePropagation()
+    if (revert) undo.click()
+    else accept(jump)
   },true)
   window.addEventListener('keyup',e=>{
-    if (held && (e.code==='Enter' || e.code==='Space')) {
-      held=false
-      e.preventDefault()
-      e.stopImmediatePropagation()
-    }
+    if (held!==e.code) return
+    held = false
+    e.preventDefault()
+    e.stopImmediatePropagation()
   },true)
   window.addEventListener('blur',()=>held=false)
   function reset(key,paused=false,ignored=[]) {
@@ -229,7 +241,10 @@
     const s = state
     if (!s?.cid || !key) return
     const v = document.querySelector('.bpx-player-video-wrap video, #bilibili-player video')
-    if (v!==s.video) clearUndo()
+    if (v!==s.video) {
+      clearUndo()
+      s.pending = null
+    }
     paintRanges(v,s.hits)
     if (!v) return box.remove()
     s.video = v
@@ -239,14 +254,32 @@
     if (!s.xml && index>1 && t%360<12 && !s.parts.has(index-1)) load(s,index-1)
     const candidates = s.hits.filter(h=>t>=h.at && t<h.to-2 && h.to<v.duration &&
       !s.ignored.some(x=>Math.abs(x-h.to)<=4))
-    const automatic = settings.autoSkip && !v.paused && !v.seeking && !v.ended &&
-      v.readyState>=2 && Math.abs(v.duration-s.duration)<3 && candidates.length===1 &&
-      candidates[0].score>=settings.threshold && t>=candidates[0].autoAt
-    s.hit = automatic ? candidates[0] : candidates.find(h=>t<h.until)
+    const automatic = settings.autoSkip && Math.abs(v.duration-s.duration)<3 &&
+      candidates.length===1 && candidates[0].score>=settings.threshold
+    if (!automatic || v.seeking || !box.isConnected) s.pending = null
+    s.hit = automatic ? candidates[0] : candidates.find(h=>t<timing(h,settings).until)
     if (!s.hit) return box.remove()
     const parent = playerArea(v)
     if (box.parentNode!==parent) parent.append(box)
-    if (automatic) return accept(true)
+    let prompt = '跳过疑似广告'
+    if (automatic && !v.seeking) {
+      const {delay} = timing(s.hit,settings)
+      const now = performance.now()
+      if (s.pending?.to!==s.hit.to || s.pending.delay!==delay)
+        s.pending = {to:s.hit.to,delay,remaining:delay*1000}
+      const pending = s.pending
+      if (!v.paused && !v.ended && v.readyState>=2) {
+        if (pending.previous!=null) pending.remaining -= Math.min(500,now-pending.previous)
+        pending.previous = now
+        if (pending.remaining<=0) return accept(true)
+        prompt = Math.ceil(pending.remaining/1000)+' 秒后自动跳过'
+      } else {
+        pending.previous = null
+        if (delay) prompt = '倒计时暂停'
+      }
+    }
+    const caption = ui.querySelector('span')
+    if (caption.textContent!==prompt) caption.textContent = prompt
     clearUndo()
     const label = stamp(s.hit.to)+' · '+s.hit.score+' 分'+(s.hit.assisted?'（高能辅助）':s.hit.indirect?'（间接佐证）':'')
     const target = ui.querySelector('b')

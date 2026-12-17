@@ -3,25 +3,76 @@ const threshold = document.querySelector('#threshold')
 const output = document.querySelector('output')
 const error = document.querySelector('[role=alert]')
 function showThreshold() { output.value = threshold.value+' / 100' }
+const durations = document.querySelectorAll('input[type=number]')
+for (const input of durations) {
+  const [min,max] = globalThis.biliDmSettings.limits[input.id]
+  input.min = min
+  input.max = max
+  input.required = input.disabled = true
+  input.onchange = () => {
+    if (!input.checkValidity()) {
+      input.value = input.defaultValue
+      error.textContent = '请输入 '+min+' 到 '+max+' 之间的整数，已恢复原值。'
+      return
+    }
+    save({[input.id]:input.valueAsNumber})
+  }
+}
+const {shortcuts,keyNames} = globalThis.biliDmSettings
+const resetKeys = document.querySelector('#resetKeys')
+const selectors = Object.keys(shortcuts).map(key=>document.getElementById(key))
+let bindings
+for (const select of selectors) {
+  if (select.id==='extraKey') select.add(new Option('关闭',''))
+  for (const [code,label] of Object.entries(keyNames)) select.add(new Option(label,code))
+  select.onchange = () => {
+    const other = selectors.find(item=>item!==select && bindings[item.id]===select.value)
+    const changes = {[select.id]:select.value}
+    if (other) {
+      if (!bindings[select.id]) {
+        select.value = ''
+        error.textContent = '该键已占用，请先更改原按键。'
+        return
+      }
+      changes[other.id] = bindings[select.id]
+    }
+    save(changes)
+  }
+}
+resetKeys.onclick = () => save(shortcuts)
 function showSettings(values) {
+  bindings = values
+  resetKeys.disabled = false
+  for (const select of selectors) {
+    select.disabled = false
+    select.value = values[select.id]
+  }
+  const jump = [values.jumpKey,values.extraKey].filter(Boolean).map(code=>keyNames[code]).join(' / ')
+  document.querySelector('footer').textContent =
+    jump+' 跳转　'+keyNames[values.cancelKey]+' 取消　'+keyNames[values.undoKey]+' 撤销'
+  for (const input of durations) {
+    input.defaultValue = input.value = values[input.id]
+    input.disabled = false
+  }
   auto.checked = values.autoSkip
   threshold.value = values.threshold
   showThreshold()
   auto.disabled = threshold.disabled = false
 }
 globalThis.biliDmSettings.watchSettings(showSettings,()=>error.textContent='无法读取设置，请重新打开弹窗。')
-async function save() {
+async function save(values) {
   error.textContent = ''
   try {
-    await chrome.storage.local.set({autoSkip:auto.checked,threshold:threshold.valueAsNumber})
+    await chrome.storage.local.set(values)
   } catch {
     error.textContent = '保存失败，请重新打开弹窗。'
   }
 }
-auto.onchange = threshold.onchange = save
+auto.onchange = () => save({autoSkip:auto.checked})
+threshold.onchange = () => save({threshold:threshold.valueAsNumber})
 threshold.oninput = showThreshold
 
-const action = document.querySelector('button')
+const action = document.querySelector('header button')
 const evidence = document.querySelector('#evidence')
 let previous, tabId, timer
 

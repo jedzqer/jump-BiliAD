@@ -18,7 +18,7 @@
 
 提示出现后，按回车、空格或点击提示条即可跳转。点 × 可以忽略。进度条上的橙色区间表示疑似广告。
 
-自动跳转默认关闭。开启后可调整置信度下限（默认 85 分），分数越高表示支持证据越充分。手动或自动跳转后 6 秒内可点击撤销跳转，或按 Alt + Z 返回。
+自动跳转默认关闭。开启后可调整置信度下限（默认 85 分），分数越高表示支持证据越充分。延迟跳转前会显示倒计时，按 Esc 可取消跳转或关闭手动提示。可分档设置自动延迟和手动提示时长，也可调整撤销时限。跳转后默认 6 秒内可点击撤销跳转，或按 Z 返回。跳转、取消和撤销均可自定义单键。
 
 想知道为什么推荐这个时间？点击工具栏图标，展开时间段即可查看报时人数、落点附近的回应和相关弹幕。也可以暂停本集识别，切换视频或分 P 后自动恢复。
 
@@ -34,7 +34,7 @@
 
 仅申请 storage，无 host_permissions。
 
-Storage — Save only the automatic skip preference and minimum confidence score on this device. No viewing history or comments are stored.
+Storage — Save only the automatic skip preference, minimum confidence score, timing preferences and shortcut bindings on this device. No viewing history or comments are stored.
 
 内容脚本的站点访问理由如下。
 
@@ -64,5 +64,5 @@ Storage — Save only the automatic skip preference and minimum confidence score
 
 - 开发者名称、联系邮箱、可见性和发布地区请由发布者在后台确认。核实项目主页 https://github.com/jedzqer/jump-BiliAD 和反馈页对外可访问。
 - 审核复现可打开 https://www.bilibili.com/video/BV1MUCxzmEQy/ ，定位到 30:03 附近，等待弹幕加载。若出现提示，按回车跳至 32:34。弹幕和网络可用性随时间和地区变化。
-- 0.5.0 新增橙色区间、置信度评分、可选自动跳转与撤销。
+- 0.5.0 新增可调倒计时、自定义快捷键、Esc 取消、橙色区间、置信度评分、可选自动跳转与撤销。
 - 0.4.0 新增工具栏图标、识别详情、暂停与重试，修复 ZIP 目录结构。尚未提交审核。

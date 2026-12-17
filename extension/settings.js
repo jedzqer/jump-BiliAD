@@ -1,10 +1,31 @@
 globalThis.biliDmSettings = (function createSettings() {
-  const defaults = {autoSkip:false, threshold:85}
+  const shortcuts = {jumpKey:'Enter', extraKey:'Space', cancelKey:'Escape', undoKey:'KeyZ'}
+  const keyNames = {Enter:'回车', Space:'空格', Escape:'Esc'}
+  for (const letter of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') keyNames['Key'+letter] = letter
+  for (const digit of '0123456789') keyNames['Digit'+digit] = digit
+
+  const defaults = {...shortcuts, autoSkip:false, threshold:85, highDelay:0, midDelay:2, lowDelay:4,
+    highPrompt:10, midPrompt:14, lowPrompt:18, undoSeconds:6}
+  const limits = {threshold:[0,100], highDelay:[0,30], midDelay:[1,30], lowDelay:[1,30],
+    highPrompt:[1,60], midPrompt:[1,60], lowPrompt:[1,60], undoSeconds:[1,30]}
 
   function readSettings(values) {
-    const {autoSkip,threshold} = values
-    return {autoSkip:autoSkip===true, threshold:Number.isInteger(threshold) &&
-      threshold>=0 && threshold<=100 ? threshold : defaults.threshold}
+    const result = {...defaults, autoSkip:values.autoSkip===true}
+    for (const [key,[min,max]] of Object.entries(limits)) {
+      const n = values[key]
+      if (Number.isInteger(n) && n>=min && n<=max) result[key] = n
+    }
+    const keys = Object.keys(shortcuts).map(key=>values[key] ?? defaults[key])
+    if (keys.every((code,i)=>typeof code==='string' &&
+        (Object.hasOwn(keyNames,code) || (code==='' && i===1))) && new Set(keys).size===keys.length) {
+      for (const key of Object.keys(shortcuts)) result[key] = values[key] ?? defaults[key]
+    }
+    return result
+  }
+
+  function timing({score,last,to},values=defaults) {
+    const tier = score>=85 ? 'high' : score>=60 ? 'mid' : 'low'
+    return {delay:values[tier+'Delay'], until:Math.min(to-2,last+values[tier+'Prompt'])}
   }
 
   function watchSettings(update,failed) {
@@ -24,11 +45,11 @@ globalThis.biliDmSettings = (function createSettings() {
       storage = chrome.storage
       if (!storage?.local?.get || !storage.onChanged?.addListener) return failed()
       storage.onChanged.addListener(function onSettingsChanged(changes,area){
-        if (area==='local' && ('autoSkip' in changes || 'threshold' in changes)) refresh()
+        if (area==='local' && Object.keys(defaults).some(key=>key in changes)) refresh()
       })
     } catch { return failed() }
     refresh()
   }
 
-  return {defaults,watchSettings}
+  return {shortcuts,keyNames,defaults,limits,timing,watchSettings}
 })()

@@ -116,14 +116,6 @@ function confidence(before,after,nearby,peaks,indirect,conflictPenalty,warnings,
   return Math.max(0,Math.min(100,score)-conflictPenalty-Math.min(40,warnings*16))
 }
 
-function jumpTiming(at,last,to,score) {
-  const delay = score>=85 ? 0 : score>=75 ? 2 : 4
-  return {
-    autoAt:at+Math.min(delay,(to-at)/3),
-    until:Math.min(to-2,last+12+2*delay)
-  }
-}
-
 function detect(rows,heat) {
   const sorted = [...rows].sort((a,b)=>a.at-b.at)
   const starts = sorted.filter(r=>r.start)
@@ -202,7 +194,7 @@ function detect(rows,heat) {
       !nearby.some(a=>a.user===r.user)).map(r=>r.user)).size>=3
     const score = confidence(before,after,nearby,peaks,indirect,conflictPenalty,objections,reactions)
     const last = Math.max(...(explicit.length ? explicit : sources).map(r=>r.at))
-    hits.push({score,conflicts,objections,at:first.at,...jumpTiming(first.at,last,to,score),to,indirect,assisted,peaks,sourceCount:before.size,endCount:after.size,
+    hits.push({score,conflicts,objections,at:first.at,last,to,indirect,assisted,peaks,sourceCount:before.size,endCount:after.size,
       contextCount:nearby.length,numericCount:sources.length-explicit.length,reactions,
       examples:[...Array.from(before.values()).slice(0,2),...nearby.slice(0,1),...Array.from(after.values()).slice(0,2)]
         .map(r=>stamp(r.at)+'  '+r.text.slice(0,36))})
