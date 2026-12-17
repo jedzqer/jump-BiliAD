@@ -39,18 +39,20 @@
   }
 
   const undo = document.createElement('button')
-  undo.style.cssText = 'position:absolute;bottom:68px;right:18px;z-index:2147483647;background:#191929ed;color:white;border:0;padding:12px;border-radius:10px;cursor:pointer;font:14px system-ui'
+  undo.id = 'dm-engineer-undo'
+  undo.type = 'button'
+  undo.setAttribute('aria-keyshortcuts','Alt+Z')
+  undo.style.cssText = 'position:absolute;bottom:68px;right:18px;z-index:2147483647;background:#191929ed;color:white;border:0;padding:12px;border-radius:10px;cursor:pointer;font:14px system-ui;pointer-events:auto;box-shadow:0 3px 14px #0004'
   let undoTimer
   function clearUndo() {
     clearTimeout(undoTimer)
     undo.remove()
     undo.onclick = null
   }
-  function skipAutomatically(s,video,parent) {
-    const from = video.currentTime
-    if (!accept(true)) return
+  function showUndo(s,video,parent,from,to) {
     clearUndo()
-    undo.textContent = '已跳至 '+stamp(s.hit.to)+' · 撤销'
+    undo.textContent = '↶ 撤销跳转 · 返回 '+stamp(from)+'　Alt + Z'
+    undo.title = '已跳至 '+stamp(to)+'，6 秒内可撤销'
     undo.onclick = event=>{
       event.stopPropagation()
       if (s===state && s.key===route() && video===s.video) video.currentTime = from
@@ -160,15 +162,28 @@
     box.remove()
     if (jump) {
       const video = state.video, wasPlaying = !video.paused
+      const from = video.currentTime
       video.currentTime = hit.to
+      showUndo(state,video,playerArea(video),from,hit.to)
       if (wasPlaying) video.play().catch(()=>{})
       else video.pause()
     }
-    return true
+  }
+  function playerArea(video) {
+    return video.closest('.bpx-player-container,.bpx-player-video-area') || video.parentElement
   }
   box.addEventListener('click',e=>e.stopPropagation())
   buttons.forEach((b,i)=>b.onclick=()=>accept(i===0))
   window.addEventListener('keydown',e=>{
+    if (undo.isConnected && e.altKey && e.code==='KeyZ' && !e.ctrlKey && !e.shiftKey &&
+        !e.metaKey && !e.repeat && !e.isComposing) {
+      const el = e.composedPath()[0]
+      if (el.isContentEditable || el.closest?.('input,textarea,select,[role=textbox]')) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      undo.click()
+      return
+    }
     if (e.code!=='Enter' && e.code!=='Space') return
     if (!held) {
       const el = e.composedPath()[0]
@@ -222,9 +237,9 @@
       candidates[0].score>=settings.threshold
     s.hit = automatic ? candidates[0] : candidates.find(h=>t<h.until)
     if (!s.hit) return box.remove()
-    const parent = v.closest('.bpx-player-container,.bpx-player-video-area') || v.parentElement
+    const parent = playerArea(v)
     if (box.parentNode!==parent) parent.append(box)
-    if (automatic) return skipAutomatically(s,v,parent)
+    if (automatic) return accept(true)
     clearUndo()
     const label = stamp(s.hit.to)+' · '+s.hit.score+' 分'+(s.hit.assisted?'（高能辅助）':s.hit.indirect?'（间接佐证）':'')
     const target = ui.querySelector('b')
