@@ -5,7 +5,7 @@ B 站「空降」提示识别扩展：从弹幕里找出「广告结束时间」
 - 直接解析 B 站弹幕分段接口的 protobuf 数据，无第三方运行时依赖
 - 结合高能进度条双峰、广告讨论弹幕、落点致谢等证据交叉验证，避免被单人弹幕带偏
 - 支持普通视频页 `/video/*` 与稍后再看列表页 `/list/watchlater`
-- 全程本地运行，不向任何第三方上传数据
+- 通过 B 站接口读取视频数据，在页面内分析，不向开发者上传观看记录。详见[隐私政策](PRIVACY.md)
 
 ## 安装
 
@@ -16,7 +16,7 @@ B 站「空降」提示识别扩展：从弹幕里找出「广告结束时间」
 
 ## 使用
 
-出现提示条时按 <kbd>回车</kbd> / <kbd>空格</kbd> 跳转，点 `×` 忽略本次提示。点击工具栏图标可以查看当前识别到的报时弹幕、参与人数与证据。
+出现提示条时按 <kbd>回车</kbd> / <kbd>空格</kbd> 跳转，点 `×` 忽略本次提示。点击工具栏图标可以查看当前识别到的报时弹幕、参与人数与证据，也可以暂停本集识别或在读取失败后重试。切换视频、分 P 或刷新后自动恢复。
 
 ## 结构
 
@@ -38,8 +38,16 @@ B 站「空降」提示识别扩展：从弹幕里找出「广告结束时间」
 
 ```bash
 npm install          # 安装 Playwright
+npx playwright install chromium
+npm run test:offline      # 离线验证弹窗、暂停、重试、输入框和跳转
 npm test             # 单元测试 + 真实视频页跳转验证
 npm run test:watchlater   # 稍后再看列表页路由验证
 ```
 
 `test.js` 中的单元测试依赖 `extension/detect.js` 通过 `module.exports` 导出的函数；页面测试会启动带扩展的 Chromium 访问 B 站，需要网络。
+
+## 打包与商店素材
+
+在 Windows 项目根目录运行 `npm run package`，将生成 `dist/bili-dm-skip-<版本>.zip`，可直接上传。测试压缩包时请先解压到单独的文件夹，再加载其中含 manifest.json 的目录。
+
+运行 `npm run art` 重新生成图标和宣传图，运行 `node offline.test.js --capture` 使用示例弹幕重新生成截图。素材使用 Windows 中文字体。提交文案和检查项见 [CHROMEWEBSTORE.md](CHROMEWEBSTORE.md)。

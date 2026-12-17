@@ -1,13 +1,37 @@
 {
   "manifest_version": 3,
   "name": "弹幕工程师 · 多人确认跳广告",
-  "description": "从 B 站视频弹幕识别疑似广告结束时间，按回车或空格确认跳转。",
-  "version": "0.3.1",
-  "content_scripts": [{
-    "matches": ["https://www.bilibili.com/video/*", "https://www.bilibili.com/list/watchlater*"],
-    "js": ["detect.js", "player.js"],
-    "run_at": "document_start"
-  }],
-  "action": {"default_popup": "status.html"}
+  "description": "根据 B 站弹幕报时提示疑似广告结束时间，按回车或空格确认跳转。支持普通视频和稍后再看。",
+  "version": "0.4.0",
+  "icons": {
+    "16": "icons/16.png",
+    "24": "icons/24.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.bilibili.com/video/*",
+        "https://www.bilibili.com/list/watchlater*"
+      ],
+      "js": [
+        "detect.js",
+        "player.js"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "action": {
+    "default_title": "弹幕工程师 · 查看识别状态",
+    "default_popup": "status.html",
+    "default_icon": {
+      "16": "icons/16.png",
+      "24": "icons/24.png",
+      "32": "icons/32.png",
+      "48": "icons/48.png",
+      "128": "icons/128.png"
+    }
+  }
 }
-

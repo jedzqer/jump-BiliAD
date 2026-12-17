@@ -4,7 +4,7 @@
   box.id = 'dm-engineer'
   box.style.cssText = 'position:absolute;right:18px;bottom:68px;z-index:2147483647;pointer-events:auto'
   const ui = box.attachShadow({mode:'open'})
-  ui.innerHTML = '<style>div{display:flex;align-items:center;background:#121823ed;border:1px solid #ffffff30;border-radius:12px;padding:6px;box-shadow:0 4px 20px #0003}button{background:none;border:none;color:white;font:14px/24px system-ui;cursor:pointer;padding:6px 9px}button:hover{color:#71ddff}b{color:#71ddff}kbd{background:#ffffff24;border-radius:5px;padding:3px 6px}</style><div><button><kbd>回车</kbd> 跳过疑似广告 → <b></b></button><button aria-label="忽略">×</button></div>'
+  ui.innerHTML = '<style>div{display:flex;align-items:center;background:#121823ed;border:1px solid #ffffff30;border-radius:12px;padding:6px;box-shadow:0 4px 20px #0003}button{background:none;border:none;color:white;font:14px/24px system-ui;cursor:pointer;padding:6px 9px}button:focus-visible{outline:2px solid white;border-radius:6px}button:hover{color:#ff98bd}b{color:#ff98bd}kbd{background:#ffffff24;border-radius:5px;padding:3px 6px}</style><div><button><kbd>回车</kbd> 跳过疑似广告 → <b></b></button><button aria-label="忽略">×</button></div>'
   const buttons = ui.querySelectorAll('button')
   function route() {
     const params = new URLSearchParams(location.search)
@@ -16,15 +16,20 @@
     }
     return id && id + '/' + (Number(params.get('p')) || 1)
   }
-  async function api(path) {
-    const response = await fetch('https://api.bilibili.com/x/' + path, {credentials:'omit',signal:AbortSignal.timeout(12000)})
+  function options(s, timeout=12000) {
+    return {credentials:'omit',referrerPolicy:'no-referrer',
+      signal:AbortSignal.any([s.controller.signal,AbortSignal.timeout(timeout)])}
+  }
+  async function api(s,path) {
+    const response = await fetch('https://api.bilibili.com/x/' + path, options(s))
     if (!response.ok) throw Error('HTTP ' + response.status)
     return response
   }
   async function loadXml(s) {
     try {
       const res = await fetch('https://comment.bilibili.com/'+s.cid+'.xml',
-        {credentials:'omit',signal:AbortSignal.timeout(12000)})
+        options(s))
+      if (!res.ok) throw Error('HTTP '+res.status)
       const doc = new DOMParser().parseFromString(await res.text(),'application/xml')
       const nodes = [...doc.querySelectorAll('i > d[p]')]
       if (!nodes.length) throw Error('未获取到备用弹幕')
@@ -44,9 +49,9 @@
     if (index<1 || index>Math.ceil(s.duration/360) || s.parts.has(index)) return
     s.parts.add(index)
     try {
-      const res = await api('v2/dm/web/seg.so?type=1&oid='+s.cid+'&segment_index='+index)
+      const res = await api(s,'v2/dm/web/seg.so?type=1&oid='+s.cid+'&segment_index='+index)
       const rows = decodeDM(await res.arrayBuffer())
-      if (s.xml) return
+      if (s!==state || s.xml) return
       s.total += rows.length
       s.rows.push(...rows.map(anchor).filter(Boolean))
       s.hits = detect(s.rows,s.heat)
@@ -62,10 +67,12 @@
     try {
       const query = new URLSearchParams({aid,cid:s.cid,bvid,r:'loader'})
       const res = await fetch('https://bvc.bilivideo.com/pbp/data?'+query,
-        {credentials:'omit',signal:AbortSignal.timeout(8000)})
+        options(s,8000))
       const data = (await res.json()).modules.find(x=>x.name==='pbp')?.params?.data
+      if (s!==state) return
       s.heat = heatPeaks(data,s.duration)
     } catch { s.heat = null }
+    if (s!==state) return
     s.heatStatus = s.heat ? '高能进度条 · 每 '+s.heat.step+' 秒采样' : '高能进度条不可用，仅用弹幕'
     console.info('[弹幕工程师] '+s.heatStatus)
     s.hits = detect(s.rows,s.heat)
@@ -73,9 +80,10 @@
   async function init(s) {
     const [id,p] = s.key.split('/')
     try {
-      const res = await api('web-interface/view?'+(/^av/i.test(id)?'aid='+id.slice(2):'bvid='+id))
+      const res = await api(s,'web-interface/view?'+(/^av/i.test(id)?'aid='+id.slice(2):'bvid='+id))
       const json = await res.json()
-      const page = json.data?.pages.find(x=>x.page===Number(p))
+      if (s!==state) return
+      const page = json.data?.pages?.find(x=>x.page===Number(p))
       if (!page) throw Error(json.message || '未找到分 P')
       Object.assign(s,{cid:page.cid,duration:page.duration})
       loadHeat(s,json.data)
@@ -120,43 +128,60 @@
     }
   },true)
   window.addEventListener('blur',()=>held=false)
+  function reset(key,paused=false,ignored=[]) {
+    state?.controller.abort()
+    box.remove()
+    state = {key,paused,controller:new AbortController(),parts:new Set(),done:0,total:0,rows:[],hits:[],ignored}
+    if (key && !paused) init(state)
+  }
   function tick() {
     const key = route()
-    if (!state || key!==state.key) {
-      box.remove()
-      state = {key,parts:new Set(),done:0,total:0,rows:[],hits:[],ignored:[]}
-      if (key) init(state)
-    }
+    if (!state || key!==state.key) reset(key)
     const s = state
     if (!s?.cid || !key) return
     const v = document.querySelector('.bpx-player-video-wrap video, #bilibili-player video')
     if (!v) return box.remove()
     s.video = v
     const t = v.currentTime, index = Math.floor(t/360)+1
-    load(s,index)
-    load(s,index+1)
-    if (t%360<12) load(s,index-1)
+    if (!s.xml && !s.parts.has(index)) load(s,index)
+    if (!s.xml && index*360<s.duration && !s.parts.has(index+1)) load(s,index+1)
+    if (!s.xml && index>1 && t%360<12 && !s.parts.has(index-1)) load(s,index-1)
     s.hit = s.hits.find(h=>t>=h.at && t<Math.min(h.until,h.to-2) && h.to<v.duration &&
       !s.ignored.some(x=>Math.abs(x-h.to)<=2))
     if (!s.hit) return box.remove()
     const parent = v.closest('.bpx-player-container,.bpx-player-video-area') || v.parentElement
     if (box.parentNode!==parent) parent.append(box)
-    ui.querySelector('b').textContent = stamp(s.hit.to)+(s.hit.assisted?'（高能辅助）':s.hit.indirect?'（间接佐证）':'')
+    const label = stamp(s.hit.to)+(s.hit.assisted?'（高能辅助）':s.hit.indirect?'（间接佐证）':'')
+    const target = ui.querySelector('b')
+    if (target.textContent!==label) target.textContent = label
+  }
+  function status(s) {
+    if (!s.key) return {state:'idle',title:'等待选择视频',info:'请在「稍后再看」中选择一集视频。'}
+    const key = s.key
+    if (s.paused) return {key,state:'idle',title:'本集识别已暂停',info:'切换到其他视频、分 P 或刷新后自动恢复。',command:'resume'}
+    const items = s.hits.slice(0,10).map(h=>({
+      label:stamp(h.at)+' → '+stamp(h.to)+(h.assisted?' · 高能辅助':h.indirect?' · 间接佐证':' · 多人报时'),
+      lines:['报时 '+h.sourceCount+' 人 · 广告讨论 '+h.contextCount+' 人 · 落点 '+h.endCount+' 人',
+        ...(h.peaks.length?['高能双峰约 '+h.peaks.map(stamp).join(' / ')]:[]),...h.examples]
+    }))
+    if (!items.length) {
+      const lines = s.rows.filter(r=>r.start).slice(0,6).map(r=>stamp(r.at)+'  '+r.text.slice(0,40))
+      if (lines.length) items.push({label:'待验证的报时弹幕',lines})
+    }
+    const ready = s.done || s.xml
+    const title = s.error?'读取遇到问题':!s.cid?'正在读取视频信息':!ready?
+      (s.video?'正在分析弹幕':'等待播放器就绪'):s.hits.length?'发现 '+s.hits.length+' 处跳转提示':'已读弹幕中暂无可靠提示'
+    const info = [s.error, s.cid && 'CID '+s.cid,
+      ready && (s.xml?'备用弹幕':'已读 '+s.done+' 段')+' · '+s.total+' 条弹幕',s.heatStatus].filter(Boolean).join('\n')
+    return {key,state:s.error?'error':ready?'ready':'idle',title,info,items,command:s.error?'retry':'pause'}
   }
   chrome.runtime.onMessage.addListener((request,sender,reply)=>{
-    if (request!=='status') return
-    const s = state
-    if (!s?.key) return reply('等待选择稍后观看的视频')
-    reply([s.error, s.cid?'CID '+s.cid:'正在读取视频信息',s.heatStatus,
-      (s.xml?'备用 XML 弹幕':'已读取 '+s.done+' 段')+'，共 '+s.total+' 条弹幕',
-      '候选弹幕 '+s.rows.filter(r=>r.start).length+' 条，跳转提示 '+s.hits.length+' 处',
-      ...s.hits.slice(0,10).flatMap(h=>['', stamp(h.at)+' → '+stamp(h.to)+(h.indirect?'（间接佐证）':''),'报时 '+h.sourceCount+' 人 · 广告讨论 '+h.contextCount+' 人 · 落点 '+h.endCount+' 人',...(h.peaks.length?['高能双峰约 '+h.peaks.map(stamp).join(' / ')]:[]),...h.examples]),
-      ...s.rows.filter(r=>r.start && !s.hits.length).slice(0,6).map(r=>stamp(r.at)+'  '+r.text.slice(0,40))].filter(Boolean).join('\n'))
+    if (request!=='status' && !['pause','resume','retry'].includes(request?.command)) return
+    if (request.key && request.key===state.key && state.key===route()) {
+      reset(state.key,request.command==='pause',state.ignored)
+    }
+    reply(status(state))
   })
   tick()
   setInterval(tick,250)
 })()
-
-
-
-

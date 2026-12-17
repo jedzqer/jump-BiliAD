@@ -1,32 +1,19 @@
-# 打包 extension 目录为可直接加载的 zip：dist/bili-dm-skip-<version>.zip
-# 解压后选择其中的 bili-dm-skip-<version> 目录，在 chrome://extensions 里「加载已解压的扩展程序」。
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$version = (Get-Content (Join-Path $root 'extension\manifest.json') -Raw | ConvertFrom-Json).version
-$name = "bili-dm-skip-$version"
+$source = Join-Path $root 'extension'
+$manifest = Get-Content (Join-Path $source 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $dist = Join-Path $root 'dist'
-$stage = Join-Path $dist $name
-
-if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
-New-Item -ItemType Directory -Path $stage -Force | Out-Null
-Copy-Item (Join-Path $root 'extension\*') $stage -Force
-
-$zip = Join-Path $dist "$name.zip"
-if (Test-Path $zip) { Remove-Item $zip -Force }
-Add-Type -AssemblyName System.IO.Compression
+New-Item -ItemType Directory -Path $dist -Force | Out-Null
+$zip = Join-Path $dist "bili-dm-skip-$($manifest.version).zip"
+$files = @('manifest.json','player.js','detect.js','status.html','status.css','status.js')
+$files += $manifest.icons.PSObject.Properties.Value
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$fs = [IO.File]::Open($zip, 'Create')
-$archive = [IO.Compression.ZipArchive]::new($fs, [IO.Compression.ZipArchiveMode]::Create)
+$temp = Join-Path $dist ([guid]::NewGuid().ToString() + '.zip')
+$archive = [IO.Compression.ZipFile]::Open($temp, 'Create')
 try {
-  Get-ChildItem $stage -File | ForEach-Object {
-    $entry = $archive.CreateEntry("$name/$($_.Name)", [IO.Compression.CompressionLevel]::Optimal)
-    $stream = $entry.Open()
-    try {
-      $bytes = [IO.File]::ReadAllBytes($_.FullName)
-      $stream.Write($bytes, 0, $bytes.Length)
-    } finally { $stream.Dispose() }
+  foreach ($file in $files) {
+    [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, (Join-Path $source $file), $file) | Out-Null
   }
-} finally { $archive.Dispose(); $fs.Dispose() }
-
-"已打包：$zip"
-"解压后加载目录：$stage"
+} finally { $archive.Dispose() }
+Move-Item -LiteralPath $temp -Destination $zip -Force
+Write-Output $zip

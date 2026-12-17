@@ -1,12 +1,14 @@
 {
   "name": "bili-dm-skip",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "private": true,
   "description": "从 B 站弹幕识别广告结束时间，多人确认后一键跳过",
   "scripts": {
     "test": "node test.js",
     "test:watchlater": "node watchlater.test.js",
-    "package": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1"
+    "package": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1",
+    "test:offline": "node offline.test.js",
+    "art": "node scripts/art.js"
   },
   "devDependencies": {
     "playwright": "^1.50.0"
