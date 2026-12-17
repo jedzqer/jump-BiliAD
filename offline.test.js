@@ -2,12 +2,18 @@ const {chromium} = require('playwright')
 const assert = require('node:assert/strict')
 const path = require('node:path').resolve('extension')
 const fs = require('node:fs')
-const {anchor,detect,heatPeaks} = require('./extension/detect')
+const {anchor,detect,heatPeaks,withReports} = require('./extension/detect')
 
 require('./extension/settings')
 const {timing} = globalThis.biliDmSettings
 
 function testEvidence() {
+  const reports = [[41,'138工程'],[42,'0138']].map(([at,text],i)=>anchor({at,text,user:String(i+1)}))
+  assert.deepEqual(detect(reports),[])
+  for (const r of reports) assert.equal(withReports([r],[])[0].to,98)
+  const [reportHit] = withReports(reports,[])
+  assert.deepEqual([reportHit.at,reportHit.last,reportHit.to,reportHit.score,reportHit.sourceCount],[41,42,98,44,2])
+  assert.deepEqual(withReports(reports,[{to:98}]),[{to:98}])
   const flight = [[380.544,'747工程是辆好车'],[384.379,'永远的空中女皇747'],[402.117,'甲方大大催更']]
     .map(([at,text],i)=>anchor({at,text,user:String(i+1)}))
   const coarse = {step:21,peaks:[399,462]}
@@ -16,7 +22,7 @@ function testEvidence() {
   assert.deepEqual(detect(flight,null),[])
   assert.deepEqual(detect(flight.slice(1),coarse),[])
   assert.deepEqual(detect(flight.slice(0,2),coarse),[])
-  for (const [score,delay,until] of [[100,0,10],[85,0,10],[84,2,14],[60,2,14],[59,4,18],[0,4,18]])
+  for (const [score,delay,until] of [[100,0,10],[85,0,10],[84,2,14],[60,2,14],[59,4,18],[30,4,18],[29,6,22],[0,6,22]])
     assert.deepEqual(timing({score,last:0,to:100}),{delay,until})
   const match = data=>detect(data.map(([at,text],i)=>anchor({at,text,user:(i+1).toString(16)})).filter(Boolean))[0]
   const construction = [[90.421,'一分五八'],[91.643,'一分五十八工程施工中'],[99.26,'感谢金主']]
@@ -171,7 +177,7 @@ async function run() {
         return route.fulfill({headers,json:{data:{pages:[{page:1,cid:123456,duration:900}]}}})
       }
       if (url.includes('.xml')) {
-        const rows = weak ? [[113.277,'前方229工程'],[113.845,'228工程师又要去监督工程了'],[147.686,'感谢228工程师']] : [[708,'1305'],[710,'13：06秒'],[786,'感谢1306工程师'],[787,'谢谢工程师']]
+        const rows = weak==="reports" ? [[41,"138工程"],[42,"0138"]] : weak ? [[113.277,'前方229工程'],[113.845,'228工程师又要去监督工程了'],[147.686,'感谢228工程师']] : [[708,'1305'],[710,'13：06秒'],[786,'感谢1306工程师'],[787,'谢谢工程师']]
         return route.fulfill({headers,body:'<i>'+rows.map(([t,s],i)=>
           '<d p="'+t+',1,0,0,0,0,'+(i+1)+'">'+s+'</d>').join('')+'</i>'})
       }
@@ -282,12 +288,20 @@ async function run() {
     await popup.waitForFunction(()=>document.querySelector('#auto').checked)
     assert.equal(await popup.locator('#threshold').inputValue(),'61')
     await popup.getByText('跳转与提示时长（秒）').click()
+    for (const [id,value] of [['veryLowDelay','7'],['veryLowPrompt','25']]) {
+      const field = popup.locator('#'+id)
+      await field.fill(value)
+      await field.press('Tab')
+      await popup.waitForFunction(async ([id,value])=>(await chrome.storage.local.get(id))[id]===Number(value),[id,value])
+    }
     const delay = popup.locator('#midDelay')
     await delay.fill('1')
     await delay.press('Tab')
     await popup.waitForFunction(async()=> (await chrome.storage.local.get('midDelay')).midDelay===1)
     await popup.reload()
     await popup.waitForFunction(()=>document.querySelector('#midDelay').value==='1')
+    assert.equal(await popup.locator('#veryLowDelay').inputValue(),'7')
+    assert.equal(await popup.locator('#veryLowPrompt').inputValue(),'25')
     await popup.getByText('自定义快捷键').click()
     await popup.selectOption('#undoKey','KeyU')
     await popup.selectOption('#cancelKey','KeyC')
@@ -314,6 +328,8 @@ async function run() {
     await box.getByText('1 秒后自动跳过').waitFor()
     await p.keyboard.press('j')
     await undo.waitFor({timeout:800})
+    assert.equal(await popup.locator('#veryLowDelay').inputValue(),'7')
+    assert.equal(await popup.locator('#veryLowPrompt').inputValue(),'25')
     await popup.getByText('自定义快捷键').click()
     await popup.selectOption('#cancelKey','KeyU')
     await popup.waitForFunction(()=>document.querySelector('#undoKey').value==='KeyC')
@@ -330,6 +346,18 @@ async function run() {
       await p.keyboard.press('Enter')
       assert.equal(await video.evaluate(v=>v.currentTime),148)
     }
+    weak = 'reports'
+    await popup.evaluate(()=>chrome.storage.local.set({autoSkip:true,threshold:45,lowDelay:1,lowPrompt:8}))
+    await video.evaluate(v=>v.currentTime=42)
+    await p.evaluate(()=>history.replaceState(null,'','/video/BVreports/'))
+    await box.getByText('未验证报时 · 手动跳过').waitFor()
+    await video.evaluate(v=>v.currentTime=51)
+    await box.waitFor({state:'hidden'})
+    await video.evaluate(v=>v.currentTime=42)
+    await popup.evaluate(()=>chrome.storage.local.set({threshold:44}))
+    await box.getByText('倒计时暂停').waitFor()
+    await video.evaluate(v=>v.play())
+    await p.waitForFunction(()=>document.querySelector('video').currentTime>=98,null,{timeout:3500})
     console.log('Manual and automatic cancellation, late entry and custom delay passed')
     console.log('Range, persistence, threshold, automatic skip and undo passed')
     console.log('Offline popup, retry, pause, resume and keyboard checks passed')

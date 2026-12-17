@@ -22,12 +22,13 @@
         <summary>跳转与提示时长（秒）</summary>
         <table>
           <tr><th>评分</th><th>自动延迟</th><th>手动提示</th></tr>
-          <tr><th>100–85 分</th><td><input type="number" id="highDelay" aria-label="100–85 分自动延迟"></td><td><input type="number" id="highPrompt" aria-label="100–85 分手动提示"></td></tr>
-          <tr><th>85–60 分</th><td><input type="number" id="midDelay" aria-label="85–60 分自动延迟"></td><td><input type="number" id="midPrompt" aria-label="85–60 分手动提示"></td></tr>
-          <tr><th>60–0 分</th><td><input type="number" id="lowDelay" aria-label="60–0 分自动延迟"></td><td><input type="number" id="lowPrompt" aria-label="60–0 分手动提示"></td></tr>
+          <tr><th>85–100 分</th><td><input type="number" id="highDelay" aria-label="85–100 分自动延迟"></td><td><input type="number" id="highPrompt" aria-label="85–100 分手动提示"></td></tr>
+          <tr><th>60–84 分</th><td><input type="number" id="midDelay" aria-label="60–84 分自动延迟"></td><td><input type="number" id="midPrompt" aria-label="60–84 分手动提示"></td></tr>
+          <tr><th>30–59 分</th><td><input type="number" id="lowDelay" aria-label="30–59 分自动延迟"></td><td><input type="number" id="lowPrompt" aria-label="30–59 分手动提示"></td></tr>
+          <tr><th>0–29 分</th><td><input type="number" id="veryLowDelay" aria-label="0–29 分自动延迟"></td><td><input type="number" id="veryLowPrompt" aria-label="0–29 分手动提示"></td></tr>
         </table>
         <label>撤销时限 <input type="number" id="undoSeconds"></label>
-        <p>85 分归高档，60 分归中档。自动延迟 1–30 秒，高档可设 0 秒立即跳转。手动提示从最后一次有效报时起保留 1–60 秒。撤销时限 1–30 秒。</p>
+        <p>未验证报时按证据评分，最高 59 分，按实际得分使用下面两档时长。自动延迟 1–30 秒，高档可设 0 秒立即跳转。手动提示从最后一次有效报时起保留 1–60 秒。撤销时限 1–30 秒。</p>
       </details>
       <details>
         <summary>自定义快捷键</summary>

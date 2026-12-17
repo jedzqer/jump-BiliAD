@@ -4,10 +4,10 @@ globalThis.biliDmSettings = (function createSettings() {
   for (const letter of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') keyNames['Key'+letter] = letter
   for (const digit of '0123456789') keyNames['Digit'+digit] = digit
 
-  const defaults = {...shortcuts, autoSkip:false, threshold:85, highDelay:0, midDelay:2, lowDelay:4,
-    highPrompt:10, midPrompt:14, lowPrompt:18, undoSeconds:6}
-  const limits = {threshold:[0,100], highDelay:[0,30], midDelay:[1,30], lowDelay:[1,30],
-    highPrompt:[1,60], midPrompt:[1,60], lowPrompt:[1,60], undoSeconds:[1,30]}
+  const defaults = {...shortcuts, autoSkip:false, threshold:85, highDelay:0, midDelay:2, lowDelay:4, veryLowDelay:6,
+    highPrompt:10, midPrompt:14, lowPrompt:18, veryLowPrompt:22, undoSeconds:6}
+  const limits = {threshold:[0,100], highDelay:[0,30], midDelay:[1,30], lowDelay:[1,30], veryLowDelay:[1,30],
+    highPrompt:[1,60], midPrompt:[1,60], lowPrompt:[1,60], veryLowPrompt:[1,60], undoSeconds:[1,30]}
 
   function readSettings(values) {
     const result = {...defaults, autoSkip:values.autoSkip===true}
@@ -24,7 +24,7 @@ globalThis.biliDmSettings = (function createSettings() {
   }
 
   function timing({score,last,to},values=defaults) {
-    const tier = score>=85 ? 'high' : score>=60 ? 'mid' : 'low'
+    const tier = score>=85 ? 'high' : score>=60 ? 'mid' : score>=30 ? 'low' : 'veryLow'
     return {delay:values[tier+'Delay'], until:Math.min(to-2,last+values[tier+'Prompt'])}
   }
 

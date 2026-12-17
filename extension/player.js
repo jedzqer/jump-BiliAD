@@ -128,10 +128,15 @@
       s.xml = true
       s.extra = null
       s.error = ''
+      s.visibleHits = null
       s.hits = detect(s.rows,s.heat)
     } catch(e) { if (!supplement) s.error = '备用弹幕读取失败 · '+e.message }
   }
+  function visibleHits(s) {
+    return s.visibleHits ??= withReports(s.extra ? s.rows.concat(s.extra) : s.rows,s.hits)
+  }
   function refreshHits(s) {
+    s.visibleHits = null
     s.hits = detect(s.extra ? s.rows.concat(s.extra) : s.rows,s.heat)
     if (s.duration>360 && !s.xml && !s.extra && s.rows.some(r=>r.start &&
         (r.engineer || r.aviation) && !s.hits.some(h=>Math.abs(h.to-r.to)<=4)))
@@ -258,14 +263,15 @@
       clearUndo()
       s.pending = null
     }
-    paintRanges(v,s.hits)
+    const hits = visibleHits(s)
+    paintRanges(v,hits)
     if (!v) return box.remove()
     s.video = v
     const t = v.currentTime, index = Math.floor(t/360)+1
     if (!s.xml && !s.parts.has(index)) load(s,index)
     if (!s.xml && index*360<s.duration && !s.parts.has(index+1)) load(s,index+1)
     if (!s.xml && index>1 && t%360<12 && !s.parts.has(index-1)) load(s,index-1)
-    const candidates = s.hits.filter(h=>t>=h.at && t<h.to-2 && h.to<v.duration &&
+    const candidates = hits.filter(h=>t>=h.at && t<h.to-2 && h.to<v.duration &&
       !s.ignored.some(x=>Math.abs(x-h.to)<=4))
     const automatic = settings.autoSkip && Math.abs(v.duration-s.duration)<3 &&
       candidates.length===1 && !candidates[0].manualOnly && candidates[0].score>=settings.threshold
@@ -274,7 +280,7 @@
     if (!s.hit) return box.remove()
     const parent = playerArea(v)
     if (box.parentNode!==parent) parent.append(box)
-    let prompt = s.hit.manualOnly ? '低置信度 · 手动跳过' : '跳过疑似广告'
+    let prompt = s.hit.unverified ? '未验证报时 · 手动跳过' : s.hit.manualOnly ? '低置信度 · 手动跳过' : '跳过疑似广告'
     if (automatic && !v.seeking) {
       const {delay} = timing(s.hit,settings)
       const now = performance.now()
@@ -302,22 +308,20 @@
     if (!s.key) return {state:'idle',title:'等待选择视频',info:'请在「稍后再看」中选择一集视频。'}
     const key = s.key
     if (s.paused) return {key,state:'idle',title:'本集识别已暂停',info:'切换到其他视频、分 P 或刷新后自动恢复。',command:'resume'}
-    const items = s.hits.slice(0,10).map(h=>({
-      label:stamp(h.at)+' → '+stamp(h.to)+' · '+h.score+' 分'+(h.manualOnly?' · 仅手动跳转':h.assisted?' · 高能辅助':h.indirect?' · 间接佐证':' · 多人报时'),
+    const hits = visibleHits(s)
+    const items = hits.slice(0,10).map(h=>({
+      label:stamp(h.at)+' → '+stamp(h.to)+' · '+h.score+' 分'+(h.unverified?' · 未验证报时':h.manualOnly?' · 仅手动跳转':h.assisted?' · 高能辅助':h.indirect?' · 间接佐证':' · 多人报时'),
       lines:['报时 '+h.sourceCount+' 人 · 广告讨论 '+h.contextCount+' 人 · 落点 '+h.endCount+' 人',
+        ...(h.unverified ? ['落点未验证 · 最高 59 分'] : []),
         ...(h.manualOnly ? ['落点确认不足 · 总分上限 59 · 仅手动跳转'] : []),
         ...(h.numericCount ? ['其中纯数字报时 '+h.numericCount+' 人'+(h.numericCount===h.sourceCount?' · 总分上限 59':'')] : []),
         ...(h.reactions ? ['多人集中提示转场 +2'] : []),
         ...(h.conflicts || h.objections ? ['不同落点 '+h.conflicts+' 人 · 劝阻 '+h.objections+' 人'] : []),
         ...(h.peaks.length?['高能双峰约 '+h.peaks.map(stamp).join(' / ')+'（+5 分，受总分上限限制）']:[]),...h.examples]
     }))
-    if (!items.length) {
-      const lines = s.rows.filter(r=>r.start).slice(0,6).map(r=>stamp(r.at)+'  '+r.text.slice(0,40))
-      if (lines.length) items.push({label:'待验证的报时弹幕',lines})
-    }
     const ready = s.done || s.xml
     const title = s.error?'读取遇到问题':!s.cid?'正在读取视频信息':!ready?
-      (s.video?'正在分析弹幕':'等待播放器就绪'):s.hits.length?'发现 '+s.hits.length+' 处跳转提示':'已读弹幕中暂无可靠提示'
+      (s.video?'正在分析弹幕':'等待播放器就绪'):hits.length?'发现 '+hits.length+' 处跳转提示':'已读弹幕中暂无可靠提示'
     const info = [s.error, s.cid && 'CID '+s.cid,
       ready && (s.xml?'备用弹幕':'已读 '+s.done+' 段')+' · '+s.total+' 条弹幕'+(s.extra?' · 已补读备用弹幕':''),s.heatStatus].filter(Boolean).join('\n')
     return {key,state:s.error?'error':ready?'ready':'idle',title,info,items,command:s.error?'retry':'pause'}

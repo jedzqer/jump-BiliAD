@@ -128,6 +128,17 @@ function confidence(before,after,nearby,peaks,indirect,conflictPenalty,warnings,
   return Math.max(0,Math.min(100,score)-conflictPenalty-Math.min(40,warnings*16))
 }
 
+function penalties(starts,warnings,before,at,to) {
+  const others = starts.filter(r=>Math.abs(r.at-at)<=15 &&
+    Math.abs(r.to-to)>4 && !before.has(r.user))
+  const conflicts = new Set(others.map(r=>r.user)).size
+  const clearConflicts = new Set(others.filter(r=>!r.numeric).map(r=>r.user)).size
+  const conflictPenalty = Math.min(30,10*clearConflicts + Math.min(4,2*(conflicts-clearConflicts)))
+  const objections = new Set(warnings.filter(r=>Math.abs(r.at-at)<=12 ||
+    Math.abs(r.at-to)<=12).map(r=>r.user)).size
+  return {conflicts,conflictPenalty,objections}
+}
+
 function detect(rows,heat) {
   const sorted = [...rows].sort((a,b)=>a.at-b.at)
   const reported = sorted.filter(r=>r.start)
@@ -208,13 +219,7 @@ function detect(rows,heat) {
     if (!nearby.length && !evidence.some(r=>r.ad || r.engineer || (r.confirm && r.to!==null))) continue
     const timed = evidence.filter(r=>r.to!==null && !r.numeric)
     const to = timed.length ? midpoint(timed.map(r=>r.to)) : target
-    const others = starts.filter(r=>Math.abs(r.at-first.at)<=15 &&
-      Math.abs(r.to-to)>4 && !before.has(r.user))
-    const conflicts = new Set(others.map(r=>r.user)).size
-    const clearConflicts = new Set(others.filter(r=>!r.numeric).map(r=>r.user)).size
-    const conflictPenalty = Math.min(30,10*clearConflicts + Math.min(4,2*(conflicts-clearConflicts)))
-    const objections = new Set(warnings.filter(r=>Math.abs(r.at-first.at)<=12 ||
-      Math.abs(r.at-to)<=12).map(r=>r.user)).size
+    const {conflicts,conflictPenalty,objections} = penalties(starts,warnings,before,first.at,to)
     const reactions = engineers>0 && new Set(sorted.filter(r=>r.reaction && r.at>=first.at-3 &&
       r.at<=Math.min(first.at+12,target-5) && !before.has(r.user) && !after.has(r.user) &&
       !nearby.some(a=>a.user===r.user)).map(r=>r.user)).size>=3
@@ -233,7 +238,33 @@ function detect(rows,heat) {
   return hits
 }
 
+// Keep unverified reports separate so they never suppress supplementary evidence.
+function withReports(rows,hits) {
+  const starts = rows.filter(r=>r.start).sort((a,b)=>a.at-b.at)
+  const warnings = rows.filter(r=>r.warning)
+  const result = [...hits]
+  for (const first of starts) {
+    if (first.aviation || result.some(h=>Math.abs(h.to-first.to)<=4)) continue
+    const before = new Map()
+    for (const r of starts) {
+      if (r.at>first.at+30) break
+      if (r.at<first.at || r.aviation || Math.abs(r.to-first.to)>4) continue
+      if (!before.has(r.user) || (before.get(r.user).numeric && !r.numeric)) before.set(r.user,r)
+    }
+    const sources = [...before.values()]
+    const explicit = sources.filter(r=>!r.numeric)
+    const to = midpoint((explicit.length ? explicit : sources).map(r=>r.to))
+    const {conflicts,conflictPenalty,objections} = penalties(starts,warnings,before,first.at,to)
+    const score = confidence(before,new Map(),[],[],false,conflictPenalty,objections,false,true)
+    result.push({unverified:true,score,at:first.at,last:Math.max(...sources.map(r=>r.at)),to,
+      sourceCount:before.size,numericCount:before.size-explicit.length,conflicts,objections,
+      peaks:[],endCount:0,contextCount:0,
+      examples:sources.slice(0,2).map(r=>stamp(r.at)+'  '+r.text.slice(0,36))})
+  }
+  return result
+}
+
 function stamp(t) {
   return Math.floor(t/60) + ':' + String(Math.floor(t%60)).padStart(2,'0')
 }
-if (typeof module !== 'undefined') module.exports = {decodeDM,anchor,detect,heatPeaks}
+if (typeof module !== 'undefined') module.exports = {decodeDM,anchor,detect,heatPeaks,withReports}
