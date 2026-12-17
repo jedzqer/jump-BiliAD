@@ -12,6 +12,14 @@
     <button hidden></button>
   </header>
   <main>
+    <fieldset>
+      <legend>跳转设置</legend>
+      <label>自动跳转 <input type="checkbox" id="auto" disabled></label>
+      <label for="threshold">置信度下限 <output for="threshold"></output></label>
+      <input id="threshold" type="range" min="0" max="100" disabled>
+      <p>橙色表示疑似广告。评分达到下限时可自动跳转，低于下限仍会提示。评分不代表准确率。</p>
+      <p role="alert"></p>
+    </fieldset>
     <section aria-live="polite">
       <h2>正在连接播放器…</h2>
       <p></p>
@@ -19,6 +27,7 @@
     <div id="evidence"></div>
   </main>
   <footer>出现提示时按 <kbd>回车</kbd> 或 <kbd>空格</kbd> 跳转，点 × 忽略。</footer>
+  <script src="settings.js"></script>
   <script src="status.js"></script>
 </body>
 </html>

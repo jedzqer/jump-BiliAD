@@ -1,6 +1,6 @@
 {
   "name": "bili-dm-skip",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "从 B 站弹幕识别广告结束时间，多人确认后一键跳过",
   "scripts": {

@@ -1,0 +1,22 @@
+const defaults = {autoSkip:false, threshold:85}
+
+function readSettings(values) {
+  const {autoSkip,threshold} = values
+  return {autoSkip:autoSkip===true, threshold:Number.isInteger(threshold) &&
+    threshold>=0 && threshold<=100 ? threshold : defaults.threshold}
+}
+
+function watchSettings(update,failed) {
+  let revision = 0
+  async function refresh() {
+    const request = ++revision
+    try {
+      const values = await chrome.storage.local.get(defaults)
+      if (request===revision) update(readSettings(values))
+    } catch { if (request===revision) failed() }
+  }
+  chrome.storage.onChanged.addListener((changes,area)=>{
+    if (area==='local' && ('autoSkip' in changes || 'threshold' in changes)) refresh()
+  })
+  refresh()
+}

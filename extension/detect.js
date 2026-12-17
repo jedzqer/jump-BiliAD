@@ -42,7 +42,8 @@ function anchor({at,text,user}) {
   user = user?.trim().toLowerCase()
   if (!user || !/^[a-f0-9]+$/.test(user) || /^0+$/.test(user)) return
   const s = text.normalize('NFKC').replace(/[\s\u200b-\u200f]/g,'')
-  if (/别跳|不要跳|假工程师|跳早了|跳过头|骗子|假的/.test(s)) return
+  if (/别跳|不要跳|假工程师|跳早了|跳过头|跳晚了|工程师.*(?:骗子|假的)/.test(s)) return {at,user,warning:true}
+  if (/骗子|假的/.test(s)) return
   const normalized = s.replace(/[零〇一二三四五六七八九]{3,5}/g, digits =>
     [...digits].map(c=>Math.max(0,'零一二三四五六七八九'.indexOf(c))).join(''))
   const times = [...normalized.matchAll(/(?<!\d)(\d{1,3})[:分]([0-5]?\d)秒?(?!\d)|(?<!\d)(\d{1,3})([0-5]\d)(?!\d)/g)]
@@ -90,11 +91,28 @@ function matchPeaks(heat,at,to) {
   return b-a>=2*heat.step ? [a,b] : []
 }
 
+// Evidence points, not calibrated probabilities. Each role already has distinct users.
+function confidence(before,after,nearby,peaks,indirect,conflicts,warnings) {
+  const sources = [...before.values()]
+  const ends = [...after.values()]
+  const targets = sources.map(r=>r.to)
+  const spread = Math.max(...targets)-Math.min(...targets)
+  let score = 35 + 7*Math.min(4,sources.length) + 4*Math.min(3,nearby.length)
+  score += indirect ? 4 : 6*Math.min(4,ends.length)
+  if (sources.length>1) score += spread<=1 ? 8 : spread<=2 ? 4 : -6
+  if (sources.some(r=>r.ad) || ends.some(r=>r.to!==null || r.ad)) score += 5
+  if (peaks.length) score += 5
+  if (indirect) score = Math.min(score,74)
+  if (sources.length===1) score = Math.min(score,69)
+  return Math.max(0,Math.min(100,score)-Math.min(30,conflicts*10)-Math.min(40,warnings*15))
+}
+
 function detect(rows,heat) {
   const sorted = [...rows].sort((a,b)=>a.at-b.at)
   const starts = sorted.filter(r=>r.start)
   const ends = sorted.filter(r=>r.confirm)
   const context = sorted.filter(r=>r.ad && !r.confirm && r.to===null)
+  const warnings = sorted.filter(r=>r.warning)
   const hits = []
   for (let i=0;i<starts.length;i++) {
     const first = starts[i]
@@ -134,7 +152,12 @@ function detect(rows,heat) {
     const evidence = [...before.values(),...after.values()]
     if (!nearby.length && !evidence.some(r=>r.ad || r.engineer || (r.confirm && r.to!==null))) continue
     const to = midpoint(evidence.filter(r=>r.to!==null).map(r=>r.to))
-    hits.push({at:first.at,until:Math.max(...[...before.values()].map(r=>r.at))+12,to,indirect,assisted,peaks,sourceCount:before.size,endCount:after.size,
+    const conflicts = new Set(starts.filter(r=>Math.abs(r.at-first.at)<=15 &&
+      Math.abs(r.to-to)>4 && !before.has(r.user)).map(r=>r.user)).size
+    const objections = new Set(warnings.filter(r=>Math.abs(r.at-first.at)<=12 ||
+      Math.abs(r.at-to)<=12).map(r=>r.user)).size
+    const score = confidence(before,after,nearby,peaks,indirect,conflicts,objections)
+    hits.push({score,conflicts,objections,at:first.at,until:Math.max(...[...before.values()].map(r=>r.at))+12,to,indirect,assisted,peaks,sourceCount:before.size,endCount:after.size,
       contextCount:new Set(nearby.map(r=>r.user)).size,
       examples:[...Array.from(before.values()).slice(0,2),...nearby.slice(0,1),...Array.from(after.values()).slice(0,2)]
         .map(r=>stamp(r.at)+'  '+r.text.slice(0,36))})
@@ -146,6 +169,3 @@ function stamp(t) {
   return Math.floor(t/60) + ':' + String(Math.floor(t%60)).padStart(2,'0')
 }
 if (typeof module !== 'undefined') module.exports = {decodeDM,anchor,detect,heatPeaks}
-
-
-

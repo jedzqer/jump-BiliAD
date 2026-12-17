@@ -5,7 +5,7 @@ $manifest = Get-Content (Join-Path $source 'manifest.json') -Raw -Encoding UTF8 
 $dist = Join-Path $root 'dist'
 New-Item -ItemType Directory -Path $dist -Force | Out-Null
 $zip = Join-Path $dist "bili-dm-skip-$($manifest.version).zip"
-$files = @('manifest.json','player.js','detect.js','status.html','status.css','status.js')
+$files = @('manifest.json','settings.js','player.js','detect.js','status.html','status.css','status.js')
 $files += $manifest.icons.PSObject.Properties.Value
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $temp = Join-Path $dist ([guid]::NewGuid().ToString() + '.zip')

@@ -1,3 +1,26 @@
+const auto = document.querySelector('#auto')
+const threshold = document.querySelector('#threshold')
+const output = document.querySelector('output')
+const error = document.querySelector('[role=alert]')
+function showThreshold() { output.value = threshold.value+' / 100' }
+function showSettings(values) {
+  auto.checked = values.autoSkip
+  threshold.value = values.threshold
+  showThreshold()
+  auto.disabled = threshold.disabled = false
+}
+watchSettings(showSettings,()=>error.textContent='无法读取设置，请重新打开弹窗。')
+async function save() {
+  error.textContent = ''
+  try {
+    await chrome.storage.local.set({autoSkip:auto.checked,threshold:threshold.valueAsNumber})
+  } catch {
+    error.textContent = '保存失败，请重新打开弹窗。'
+  }
+}
+auto.onchange = threshold.onchange = save
+threshold.oninput = showThreshold
+
 const action = document.querySelector('button')
 const evidence = document.querySelector('#evidence')
 let previous, tabId, timer
@@ -6,7 +29,7 @@ function render(data) {
   const {state, title, info, items=[], command, key} = data
   document.body.dataset.state = state
   document.querySelector('h2').textContent = title
-  document.querySelector('p').textContent = info
+  document.querySelector('section p').textContent = info
   action.hidden = !command
   action.textContent = {pause:'暂停本集',resume:'继续识别',retry:'重新读取'}[command] || ''
   action.onclick = () => refresh({command,key})

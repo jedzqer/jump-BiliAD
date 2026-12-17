@@ -1,5 +1,64 @@
 (() => {
   let state, held = false
+  let settings = defaults
+  watchSettings(values=>settings=values,()=>settings=defaults)
+  const markers = new Map()
+  function paintRanges(video,hits) {
+    const duration = video?.duration
+    const root = video?.closest('#bilibili-player') || video?.closest('.bpx-player-container') || video?.parentElement
+    const tracks = hits?.length && Number.isFinite(duration) && duration>0
+      ? [...root.querySelectorAll('.bpx-player-progress-schedule-wrap,.bpx-player-shadow-progress-schedule-wrap')] : []
+    for (const [track,layer] of markers) {
+      if (!tracks.includes(track) || layer.parentNode!==track) {
+        layer.remove()
+        markers.delete(track)
+      }
+    }
+    for (const track of tracks) {
+      let layer = markers.get(track)
+      if (!layer) {
+        layer = document.createElement('div')
+        layer.className = 'dm-engineer-ranges'
+        layer.setAttribute('aria-hidden','true')
+        layer.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:2'
+        track.append(layer)
+        markers.set(track,layer)
+      }
+      if (layer.hits===hits && layer.duration===duration && layer.childElementCount===layer.count) continue
+      layer.hits = hits
+      layer.duration = duration
+      layer.replaceChildren(...hits.filter(h=>h.at>=0 && h.at<h.to && h.to<duration).map(h=>{
+        const range = document.createElement('i')
+        range.style.cssText = 'position:absolute;top:0;bottom:0;background:#ffad21;pointer-events:none'
+        range.style.left = 100*h.at/duration+'%'
+        range.style.width = 100*(h.to-h.at)/duration+'%'
+        return range
+      }))
+      layer.count = layer.childElementCount
+    }
+  }
+
+  const undo = document.createElement('button')
+  undo.style.cssText = 'position:absolute;bottom:68px;right:18px;z-index:2147483647;background:#191929ed;color:white;border:0;padding:12px;border-radius:10px;cursor:pointer;font:14px system-ui'
+  let undoTimer
+  function clearUndo() {
+    clearTimeout(undoTimer)
+    undo.remove()
+    undo.onclick = null
+  }
+  function skipAutomatically(s,video,parent) {
+    const from = video.currentTime
+    if (!accept(true)) return
+    clearUndo()
+    undo.textContent = '已跳至 '+stamp(s.hit.to)+' · 撤销'
+    undo.onclick = event=>{
+      event.stopPropagation()
+      if (s===state && s.key===route() && video===s.video) video.currentTime = from
+      clearUndo()
+    }
+    parent.append(undo)
+    undoTimer = setTimeout(clearUndo,6000)
+  }
   const box = document.createElement('div')
   box.id = 'dm-engineer'
   box.style.cssText = 'position:absolute;right:18px;bottom:68px;z-index:2147483647;pointer-events:auto'
@@ -92,7 +151,7 @@
   function active() {
     const v = state?.video, hit = state?.hit
     if (box.isConnected && v?.isConnected && hit && state.key===route() &&
-        v.currentTime>=hit.at && v.currentTime<Math.min(hit.until,hit.to-2) && hit.to<v.duration) return hit
+        v.currentTime>=hit.at && v.currentTime<hit.to-2 && hit.to<v.duration) return hit
   }
   function accept(jump) {
     const hit = active()
@@ -105,6 +164,7 @@
       if (wasPlaying) video.play().catch(()=>{})
       else video.pause()
     }
+    return true
   }
   box.addEventListener('click',e=>e.stopPropagation())
   buttons.forEach((b,i)=>b.onclick=()=>accept(i===0))
@@ -130,28 +190,43 @@
   window.addEventListener('blur',()=>held=false)
   function reset(key,paused=false,ignored=[]) {
     state?.controller.abort()
+    clearUndo()
+    paintRanges()
     box.remove()
     state = {key,paused,controller:new AbortController(),parts:new Set(),done:0,total:0,rows:[],hits:[],ignored}
     if (key && !paused) init(state)
   }
   function tick() {
+    if (!chrome.runtime?.id) {
+      clearInterval(timer)
+      reset(undefined)
+      return
+    }
     const key = route()
     if (!state || key!==state.key) reset(key)
     const s = state
     if (!s?.cid || !key) return
     const v = document.querySelector('.bpx-player-video-wrap video, #bilibili-player video')
+    if (v!==s.video) clearUndo()
+    paintRanges(v,s.hits)
     if (!v) return box.remove()
     s.video = v
     const t = v.currentTime, index = Math.floor(t/360)+1
     if (!s.xml && !s.parts.has(index)) load(s,index)
     if (!s.xml && index*360<s.duration && !s.parts.has(index+1)) load(s,index+1)
     if (!s.xml && index>1 && t%360<12 && !s.parts.has(index-1)) load(s,index-1)
-    s.hit = s.hits.find(h=>t>=h.at && t<Math.min(h.until,h.to-2) && h.to<v.duration &&
-      !s.ignored.some(x=>Math.abs(x-h.to)<=2))
+    const candidates = s.hits.filter(h=>t>=h.at && t<h.to-2 && h.to<v.duration &&
+      !s.ignored.some(x=>Math.abs(x-h.to)<=4))
+    const automatic = settings.autoSkip && !v.paused && !v.seeking && !v.ended &&
+      v.readyState>=2 && Math.abs(v.duration-s.duration)<3 && candidates.length===1 &&
+      candidates[0].score>=settings.threshold
+    s.hit = automatic ? candidates[0] : candidates.find(h=>t<h.until)
     if (!s.hit) return box.remove()
     const parent = v.closest('.bpx-player-container,.bpx-player-video-area') || v.parentElement
     if (box.parentNode!==parent) parent.append(box)
-    const label = stamp(s.hit.to)+(s.hit.assisted?'（高能辅助）':s.hit.indirect?'（间接佐证）':'')
+    if (automatic) return skipAutomatically(s,v,parent)
+    clearUndo()
+    const label = stamp(s.hit.to)+' · '+s.hit.score+' 分'+(s.hit.assisted?'（高能辅助）':s.hit.indirect?'（间接佐证）':'')
     const target = ui.querySelector('b')
     if (target.textContent!==label) target.textContent = label
   }
@@ -160,8 +235,9 @@
     const key = s.key
     if (s.paused) return {key,state:'idle',title:'本集识别已暂停',info:'切换到其他视频、分 P 或刷新后自动恢复。',command:'resume'}
     const items = s.hits.slice(0,10).map(h=>({
-      label:stamp(h.at)+' → '+stamp(h.to)+(h.assisted?' · 高能辅助':h.indirect?' · 间接佐证':' · 多人报时'),
+      label:stamp(h.at)+' → '+stamp(h.to)+' · '+h.score+' 分'+(h.assisted?' · 高能辅助':h.indirect?' · 间接佐证':' · 多人报时'),
       lines:['报时 '+h.sourceCount+' 人 · 广告讨论 '+h.contextCount+' 人 · 落点 '+h.endCount+' 人',
+        ...(h.conflicts || h.objections ? ['不同落点 '+h.conflicts+' 人 · 劝阻 '+h.objections+' 人'] : []),
         ...(h.peaks.length?['高能双峰约 '+h.peaks.map(stamp).join(' / ')]:[]),...h.examples]
     }))
     if (!items.length) {
@@ -182,6 +258,6 @@
     }
     reply(status(state))
   })
+  const timer = setInterval(tick,250)
   tick()
-  setInterval(tick,250)
 })()

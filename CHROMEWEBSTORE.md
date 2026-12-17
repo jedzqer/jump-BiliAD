@@ -1,6 +1,6 @@
 # 弹幕工程师 · Chrome 应用商店提交资料
 
-0.4.0 · 2026-12-17 · 待提交
+0.5.0 · 2026-12-17 · 待提交
 
 ## 商店详情
 
@@ -8,7 +8,7 @@
 
 ### 简短说明
 
-根据 B 站弹幕报时提示疑似广告结束时间，按回车或空格确认跳转。支持普通视频和稍后再看。
+根据 B 站弹幕报时标出疑似广告区间，按回车或空格跳转，也可开启按置信度自动跳转。
 
 ### 详细说明
 
@@ -16,7 +16,9 @@
 
 打开普通视频或「稍后再看」中的视频。安装前已经打开的页面请先刷新。
 
-提示出现后，按回车、空格或点击提示条即可跳转。点 × 可以忽略。未经确认，扩展不会自动快进。
+提示出现后，按回车、空格或点击提示条即可跳转。点 × 可以忽略。进度条上的橙色区间表示疑似广告。
+
+自动跳转默认关闭。开启后可调整置信度下限（默认 85 分），分数越高表示支持证据越充分。自动跳转后 6 秒内可点撤销。
 
 想知道为什么推荐这个时间？点击工具栏图标，展开时间段即可查看报时人数、落点附近的回应和相关弹幕。也可以暂停本集识别，切换视频或分 P 后自动恢复。
 
@@ -28,12 +30,16 @@
 
 ## 单一用途与权限说明
 
-单一用途为根据视频弹幕提供疑似广告结束时间，由用户确认是否跳转。
+单一用途为根据视频弹幕提供疑似广告结束时间，按用户选择手动或自动跳转。
 
-没有额外的 permissions 或 host_permissions。内容脚本的站点访问理由如下。
+仅申请 storage，无 host_permissions。
 
-- `https://www.bilibili.com/video/*` — Read the current video ID and playback position, display a suggested skip time based on comments, and seek only on user confirmation.
-- `https://www.bilibili.com/list/watchlater*` — Detect the selected video and episode in Watch Later and provide the same user-confirmed skip prompt when the selection changes.
+Storage — Save only the automatic skip preference and minimum confidence score on this device. No viewing history or comments are stored.
+
+内容脚本的站点访问理由如下。
+
+- `https://www.bilibili.com/video/*` — Read the current video ID and playback position, display a suggested skip time based on comments, and seek on user confirmation or according to the user’s opt-in automatic skip settings.
+- `https://www.bilibili.com/list/watchlater*` — Detect the selected video and episode in Watch Later and provide the same manual or opt-in automatic skip behavior when the selection changes.
 
 远程代码选「否」。视频元数据、弹幕和高能曲线仅作为数据解析，所有执行代码随包提供。
 
@@ -47,7 +53,7 @@
 
 | 用途 | 文件 |
 | --- | --- |
-| 扩展 ZIP | dist/bili-dm-skip-0.4.0.zip |
+| 扩展 ZIP | dist/bili-dm-skip-0.5.0.zip |
 | 商店图标 128 × 128 | extension/icons/128.png |
 | 功能截图 1280 × 800 | store/screenshot.png |
 | 小型宣传图 440 × 280 | store/promo.png |
@@ -58,4 +64,5 @@
 
 - 开发者名称、联系邮箱、可见性和发布地区请由发布者在后台确认。核实项目主页 https://github.com/jedzqer/jump-BiliAD 和反馈页对外可访问。
 - 审核复现可打开 https://www.bilibili.com/video/BV1MUCxzmEQy/ ，定位到 30:03 附近，等待弹幕加载。若出现提示，按回车跳至 32:34。弹幕和网络可用性随时间和地区变化。
+- 0.5.0 新增橙色区间、置信度评分、可选自动跳转与撤销。
 - 0.4.0 新增工具栏图标、识别详情、暂停与重试，修复 ZIP 目录结构。尚未提交审核。

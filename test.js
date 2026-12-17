@@ -18,6 +18,17 @@ assert.equal(detect(sparse).length,0)
 assert.equal(detect(sparse,{step:10,peaks:[710]}).length,0)
 assert.equal(detect(sparse.map(r=>({...r,user:'a'})),heat).length,0)
 assert.equal(detect(sparse.slice(0,3),heat).length,0)
+const rows = data.map(([at,text],i)=>anchor({at,text,user:String(i+1)}))
+const base = detect(rows)[0].score
+assert.equal(base,74)
+assert.equal(detect([...rows,...rows])[0].score,base)
+assert.ok(detect(sparse,heat)[0].score<base)
+const stronger = [...rows,anchor({at:714,text:'广告跳过1306',user:'5'}),anchor({at:786,text:'欢迎回来',user:'6'})]
+assert.ok(detect(stronger)[0].score>=85)
+assert.ok(detect(stronger,heat)[0].score>detect(stronger)[0].score)
+for (const text of ['别跳','1406']) {
+  assert.ok(detect([...rows,anchor({at:712,text,user:'f'})])[0].score<base)
+}
 async function run(){
  const path=require('path').resolve('extension')
  const ctx=await chromium.launchPersistentContext('',{channel:'chromium',args:['--disable-extensions-except='+path,'--load-extension='+path]})
@@ -32,6 +43,16 @@ async function run(){
    await video.evaluate((v,t)=>{v.pause();v.currentTime=t;document.activeElement.blur()},at)
    await box.waitFor({timeout:10000})
    console.log(await box.locator('b').innerText())
+   for (const track of ['progress','shadow-progress']) {
+     const marker=p.locator('.bpx-player-'+track+'-schedule-wrap .dm-engineer-ranges i')
+     await marker.first().waitFor({state:"attached",timeout:5000})
+     assert.ok(await marker.evaluateAll((ranges,{at,to})=>ranges.some(range=>{
+       const duration=document.querySelector('#bilibili-player video').duration
+       const start=parseFloat(range.style.left)*duration/100
+       const end=start+parseFloat(range.style.width)*duration/100
+       return start<=at+0.1 && Math.abs(end-to)<0.1
+     }),{at,to}))
+   }
    await video.evaluate(v=>{window.seeks=[];v.addEventListener('seeking',()=>window.seeks.push(v.currentTime))})
    await p.keyboard.press('Enter')
    await p.waitForTimeout(350)
@@ -45,4 +66,3 @@ async function run(){
  }finally{await ctx.close()}
 }
 run()
-

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "弹幕工程师 · 多人确认跳广告",
-  "description": "根据 B 站弹幕报时提示疑似广告结束时间，按回车或空格确认跳转。支持普通视频和稍后再看。",
-  "version": "0.4.0",
+  "description": "根据 B 站弹幕报时标出疑似广告区间，按回车或空格跳转，也可开启按置信度自动跳转。",
+  "version": "0.5.0",
   "icons": {
     "16": "icons/16.png",
     "24": "icons/24.png",
@@ -17,6 +17,7 @@
         "https://www.bilibili.com/list/watchlater*"
       ],
       "js": [
+        "settings.js",
         "detect.js",
         "player.js"
       ],
@@ -33,5 +34,8 @@
       "48": "icons/48.png",
       "128": "icons/128.png"
     }
-  }
+  },
+  "permissions": [
+    "storage"
+  ]
 }
