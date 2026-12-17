@@ -1,6 +1,7 @@
 (() => {
   if (!globalThis.chrome?.runtime?.id) return
   let state, held = false
+  const {defaults,watchSettings} = globalThis.biliDmSettings
   let settings = defaults
   watchSettings(values=>settings=values,()=>settings=defaults)
   const markers = new Map()

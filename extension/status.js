@@ -9,7 +9,7 @@ function showSettings(values) {
   showThreshold()
   auto.disabled = threshold.disabled = false
 }
-watchSettings(showSettings,()=>error.textContent='无法读取设置，请重新打开弹窗。')
+globalThis.biliDmSettings.watchSettings(showSettings,()=>error.textContent='无法读取设置，请重新打开弹窗。')
 async function save() {
   error.textContent = ''
   try {

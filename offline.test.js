@@ -66,8 +66,11 @@ async function testSettings() {
   const runtime = {id:'test'}
   const results = []
   function start(storage) {
-    const watch = require('node:vm').runInNewContext(source+'\nwatchSettings',{chrome:{runtime,storage}})
-    watch(values=>results.push(values.threshold),()=>results.push('failed'))
+    const vm = require('node:vm')
+    const context = vm.createContext({chrome:{runtime,storage}})
+    vm.runInContext(source,context)
+    vm.runInContext(source,context) // Reinject in the same isolated world.
+    context.biliDmSettings.watchSettings(values=>results.push(values.threshold),()=>results.push('failed'))
   }
   start(undefined)
   start({local:{},onChanged:{addListener(){throw Error('Extension context invalidated')}}})
