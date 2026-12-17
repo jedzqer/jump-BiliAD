@@ -1,0 +1,13 @@
+{
+  "name": "bili-dm-skip",
+  "version": "0.3.1",
+  "private": true,
+  "description": "从 B 站弹幕识别广告结束时间，多人确认后一键跳过",
+  "scripts": {
+    "test": "node test.js",
+    "test:watchlater": "node watchlater.test.js"
+  },
+  "devDependencies": {
+    "playwright": "^1.50.0"
+  }
+}

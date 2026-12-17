@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "弹幕工程师 · 多人确认跳广告",
+  "description": "从 B 站视频弹幕识别疑似广告结束时间，按回车或空格确认跳转。",
+  "version": "0.3.1",
+  "content_scripts": [{
+    "matches": ["https://www.bilibili.com/video/*", "https://www.bilibili.com/list/watchlater*"],
+    "js": ["detect.js", "player.js"],
+    "run_at": "document_start"
+  }],
+  "action": {"default_popup": "status.html"}
+}
+

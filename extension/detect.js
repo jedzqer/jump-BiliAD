@@ -1,0 +1,151 @@
+// DmSegMobileReply.elems (1) → DanmakuElem.progress (2), mode (3), content (7).
+function decodeDM(buffer) {
+  const bytes = new Uint8Array(buffer), decoder = new TextDecoder(), rows = []
+  let i = 0
+  function read() {
+    let n = 0
+    for (let k = 0; k < 10 && i < bytes.length; k++) {
+      const b = bytes[i++]
+      n += (b & 127) * 128 ** k
+      if (b < 128) return n
+    }
+    throw Error('弹幕数据不完整')
+  }
+  function fields(end, row) {
+    while (i < end) {
+      const tag = read(), id = tag >>> 3, wire = tag & 7
+      if (wire === 0) {
+        const n = read()
+        if (row && id === 2) row.at = n / 1000
+        if (row && id === 3) row.mode = n
+      } else if (wire === 2) {
+        const stop = read() + i
+        if (stop > end) throw Error('弹幕格式异常')
+        if (!row && id === 1) {
+          const item = {at: 0}
+          fields(stop, item)
+          if (item.text && item.mode <= 6) rows.push(item)
+        } else if (row && id === 6) row.user = decoder.decode(bytes.subarray(i, stop))
+        else if (row && id === 7) row.text = decoder.decode(bytes.subarray(i, stop))
+        i = stop
+      } else if (wire === 1) i += 8
+      else if (wire === 5) i += 4
+      else throw Error('无法解析弹幕')
+    }
+    if (i !== end) throw Error('弹幕长度异常')
+  }
+  fields(bytes.length)
+  return rows
+}
+
+function anchor({at,text,user}) {
+  user = user?.trim().toLowerCase()
+  if (!user || !/^[a-f0-9]+$/.test(user) || /^0+$/.test(user)) return
+  const s = text.normalize('NFKC').replace(/[\s\u200b-\u200f]/g,'')
+  if (/别跳|不要跳|假工程师|跳早了|跳过头|骗子|假的/.test(s)) return
+  const normalized = s.replace(/[零〇一二三四五六七八九]{3,5}/g, digits =>
+    [...digits].map(c=>Math.max(0,'零一二三四五六七八九'.indexOf(c))).join(''))
+  const times = [...normalized.matchAll(/(?<!\d)(\d{1,3})[:分]([0-5]?\d)秒?(?!\d)|(?<!\d)(\d{1,3})([0-5]\d)(?!\d)/g)]
+  if (times.length>1) return
+  const m = times[0]
+  const to = m ? Number(m[1]??m[3])*60+Number(m[2]??m[4]) : null
+  const engineer = /工程师|\d工程|航班起飞|空降|传送门|指路|坐标|跳过|直达/.test(normalized)
+  const thanks = /谢|感恩|辛苦|致敬|多亏/.test(s)
+  const ad = /广告|恰饭|接广|商单|金主|甲方|赞助|植入|口播|推广/.test(s)
+  const landed = /欢迎回来|着陆|落地|降落成功|空降成功|精准降落|空降部队|正片继续|回到正片|广告结束|恰饭结束|正片开始/.test(s)
+  const confirm = landed || (thanks && (engineer || !!m))
+  const plain = m && !normalized.replace(m[0],'').replace(/[!。,.~，]/g,'')
+  const start = !!m && !thanks && !landed && to-at>=6 && to-at<=240 && (plain || engineer || ad)
+  const phrase = !m && !ad && !confirm && /^(?!.*(.)\1\1)[一-龥]{4,12}$/.test(s) ? s : null
+  if (start || confirm || phrase || (ad && !m)) return {at,text,user,to,start,confirm,ad,engineer,phrase}
+}
+
+function midpoint(list) {
+  list.sort((a,b)=>a-b)
+  const i = Math.floor(list.length/2)
+  return list.length%2 ? list[i] : Math.round((list[i-1]+list[i])/2)
+}
+
+function heatPeaks(data,duration) {
+  const a = data?.events?.default, step = data?.step_sec
+  if (!Array.isArray(a) || a.length<5 || !Number.isFinite(step) || step<=0 ||
+      Math.abs(a.length*step-duration)>2*step || !a.every(n=>Number.isFinite(n)&&n>=0)) return null
+  const baseline = midpoint([...a])
+  const peaks = []
+  for (let i=1;i<a.length-1;i++) {
+    const left = Math.min(...a.slice(Math.max(0,i-3),i))
+    const right = Math.min(...a.slice(i+1,i+4))
+    if (a[i]>a[i-1] && a[i]>=a[i+1] && a[i]>baseline*1.3 &&
+        a[i]>=1.25*Math.max(left,right)) peaks.push(i*step)
+  }
+  return {step,peaks}
+}
+
+function matchPeaks(heat,at,to) {
+  if (!heat || heat.step>35) return []
+  const radius = Math.min(22,Math.max(5,heat.step*0.8))
+  const nearest = t => heat.peaks.filter(p=>Math.abs(p-t)<=radius)
+    .sort((a,b)=>Math.abs(a-t)-Math.abs(b-t))[0]
+  const a=nearest(at), b=nearest(to)
+  return b-a>=2*heat.step ? [a,b] : []
+}
+
+function detect(rows,heat) {
+  const sorted = [...rows].sort((a,b)=>a.at-b.at)
+  const starts = sorted.filter(r=>r.start)
+  const ends = sorted.filter(r=>r.confirm)
+  const context = sorted.filter(r=>r.ad && !r.confirm && r.to===null)
+  const hits = []
+  for (let i=0;i<starts.length;i++) {
+    const first = starts[i]
+    if (hits.some(h=>Math.abs(h.to-first.to)<=4)) continue
+    const before = new Map()
+    for (let j=i;j<starts.length && starts[j].at<=first.at+30;j++) {
+      const r = starts[j]
+      if (Math.abs(r.to-first.to)<=4 && !before.has(r.user)) before.set(r.user,r)
+    }
+    const target = midpoint([...before.values()].map(r=>r.to))
+    const peaks = matchPeaks(heat,first.at,target)
+    const assisted = before.size===1
+    if (assisted && (!peaks.length || !(first.engineer || first.ad))) continue
+    const after = new Map()
+    for (const r of ends) {
+      if (r.at<target-4 || r.at>target+15 || before.has(r.user)) continue
+      if (r.to!==null && Math.abs(r.to-target)>2) continue
+      if (!after.has(r.user) || after.get(r.user).to===null) after.set(r.user,r)
+    }
+    const nearby = [...new Map(context.filter(r=>r.at>=first.at-8 && r.at<=target-5
+      && !before.has(r.user) && !after.has(r.user)).map(r=>[r.user,r])).values()]
+    const indirect = after.size<2
+    if (assisted && (indirect || !nearby.length)) continue
+    if (indirect) {
+      if (nearby.length<2 || [...before.values()].filter(r=>r.engineer).length<2) continue
+      const phrases = new Map()
+      for (const r of sorted) {
+        if (!r.phrase || Math.abs(r.at-target)>4 || before.has(r.user) || nearby.some(a=>a.user===r.user)) continue
+        if (!phrases.has(r.phrase)) phrases.set(r.phrase,new Map())
+        phrases.get(r.phrase).set(r.user,r)
+      }
+      const repeated = [...phrases.values()].find(group=>group.size>=3)
+      if (!repeated) continue
+      after.clear()
+      for (const [id,r] of repeated) after.set(id,r)
+    }
+    const evidence = [...before.values(),...after.values()]
+    if (!nearby.length && !evidence.some(r=>r.ad || r.engineer || (r.confirm && r.to!==null))) continue
+    const to = midpoint(evidence.filter(r=>r.to!==null).map(r=>r.to))
+    hits.push({at:first.at,until:Math.max(...[...before.values()].map(r=>r.at))+12,to,indirect,assisted,peaks,sourceCount:before.size,endCount:after.size,
+      contextCount:new Set(nearby.map(r=>r.user)).size,
+      examples:[...Array.from(before.values()).slice(0,2),...nearby.slice(0,1),...Array.from(after.values()).slice(0,2)]
+        .map(r=>stamp(r.at)+'  '+r.text.slice(0,36))})
+  }
+  return hits
+}
+
+function stamp(t) {
+  return Math.floor(t/60) + ':' + String(Math.floor(t%60)).padStart(2,'0')
+}
+if (typeof module !== 'undefined') module.exports = {decodeDM,anchor,detect,heatPeaks}
+
+
+
