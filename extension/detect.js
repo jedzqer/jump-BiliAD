@@ -107,25 +107,49 @@ function matchPeaks(heat,at,to) {
 }
 
 // Evidence points, not calibrated probabilities. Each role already has distinct users.
-function confidence(before,after,nearby,peaks,indirect,conflictPenalty,warnings,reactions,manualOnly) {
+// Each row already represents a distinct user. Group subsecond posts by player second.
+function votedTime(rows,key) {
+  const counts = new Map()
+  let best = 0, chosen
+  for (const row of rows) {
+    const second = Math.floor(row[key])
+    counts.set(second,(counts.get(second) || 0)+1)
+  }
+  for (const row of rows) {
+    const time = row[key]
+    const count = counts.get(Math.floor(time))
+    if (count>best || (count===best && (key==='at' ? time>chosen : time<chosen))) {
+      best = count
+      chosen = time
+    }
+  }
+  return chosen
+}
+
+function confidence(before,after,nearby,peaks,indirect,conflictPenalty,warnings,reactions,{manualOnly,unverified}) {
   const sources = [...before.values()]
   const ends = [...after.values()]
   const targets = sources.filter(r=>!r.numeric).map(r=>r.to)
   const spread = Math.max(...targets)-Math.min(...targets)
-  const numericPoints = Math.min(4,2*(sources.length-targets.length))
-  let score = 35 + Math.min(28,7*targets.length+numericPoints) + 4*Math.min(3,nearby.length)
+  const spreadPenalty = Math.min(6,2*Math.max(0,spread-2))
+  // Cumulative points by distinct user count, with diminishing returns.
+  const reportPoints = [0,10,18,24,28,31][Math.min(5,targets.length)]
+  const numericPoints = Math.min(6,2*(sources.length-targets.length))
+  const landingPoints = [0,16,30,40,47][Math.min(4,ends.length)]
+  let score = 8 + Math.min(31,reportPoints+numericPoints) + 4*Math.min(3,nearby.length)
   if (reactions) score += 2
-  score += indirect ? 4 : 6*Math.min(4,ends.length)
-  if (targets.length>1) score += spread<=1 ? 8 : spread<=2 ? 4 : -6
+  score += indirect ? 4 : landingPoints
+  if (targets.length>1) score += spread<=1 ? 6 : spread<=2 ? 3 : 0
   if (sources.some(r=>r.ad) || ends.some(r=>r.to!==null || r.ad)) score += 5
   if (peaks.length) score += 5
   if (indirect) score = Math.min(score,74)
   if (sources.length===1 || ends.some(r=>r.shortThanks)) score = Math.min(score,69)
-  if (manualOnly || !targets.length) score = Math.min(score,59)
+  if (unverified && sources.length<=2) score = Math.min(score,29)
+  if (manualOnly || unverified || !targets.length) score = Math.min(score,59)
   else if (targets.length===1) score = Math.min(score,79)
   if (!nearby.length && !sources.some(r=>r.ad || r.engineer) && !ends.some(r=>r.ad))
     score = Math.min(score,82)
-  return Math.max(0,Math.min(100,score)-conflictPenalty-Math.min(40,warnings*16))
+  return Math.max(0,Math.min(100,score)-spreadPenalty-conflictPenalty-Math.min(40,warnings*16))
 }
 
 function penalties(starts,warnings,before,at,to) {
@@ -167,7 +191,9 @@ function detect(rows,heat) {
     }
     const sources = [...before.values()]
     const explicit = sources.filter(r=>!r.numeric)
-    const target = midpoint((explicit.length ? explicit : sources).map(r=>r.to))
+    const voters = explicit.length ? explicit : sources
+    // Keep the evidence search centered until landing confirmations have voted.
+    const target = midpoint(voters.map(r=>r.to))
     let peaks = matchPeaks(heat,first.at,target)
     if (!peaks.length && explicit.length) peaks = matchPeaks(heat,midpoint(sources.map(r=>r.at)),target)
     const assisted = before.size===1
@@ -218,15 +244,17 @@ function detect(rows,heat) {
     const evidence = [...before.values(),...after.values()]
     if (!nearby.length && !evidence.some(r=>r.ad || r.engineer || (r.confirm && r.to!==null))) continue
     const timed = evidence.filter(r=>r.to!==null && !r.numeric)
-    const to = timed.length ? midpoint(timed.map(r=>r.to)) : target
+    const at = votedTime(voters,'at')
+    const to = votedTime(timed.length ? timed : sources,'to')
+    if (at>=to-2) continue
     const {conflicts,conflictPenalty,objections} = penalties(starts,warnings,before,first.at,to)
     const reactions = engineers>0 && new Set(sorted.filter(r=>r.reaction && r.at>=first.at-3 &&
       r.at<=Math.min(first.at+12,target-5) && !before.has(r.user) && !after.has(r.user) &&
       !nearby.some(a=>a.user===r.user)).map(r=>r.user)).size>=3
-    const score = confidence(before,after,nearby,peaks,indirect,conflictPenalty,objections,reactions,manualOnly)
-    const last = Math.max(...(explicit.length ? explicit : sources).map(r=>r.at))
+    const score = confidence(before,after,nearby,peaks,indirect,conflictPenalty,objections,reactions,{manualOnly})
+    const last = Math.max(...voters.map(r=>r.at))
     const results = manualOnly ? tentative : hits
-    results.push({manualOnly,score,conflicts,objections,at:first.at,last,to,indirect,assisted,peaks,sourceCount:before.size,endCount:after.size,
+    results.push({manualOnly,score,conflicts,objections,at,last,to,indirect,assisted,peaks,sourceCount:before.size,endCount:after.size,
       contextCount:nearby.length,numericCount:sources.length-explicit.length,reactions,
       examples:[...Array.from(before.values()).slice(0,2),...nearby.slice(0,1),...Array.from(after.values()).slice(0,2)]
         .map(r=>stamp(r.at)+'  '+r.text.slice(0,36))})
@@ -253,10 +281,13 @@ function withReports(rows,hits) {
     }
     const sources = [...before.values()]
     const explicit = sources.filter(r=>!r.numeric)
-    const to = midpoint((explicit.length ? explicit : sources).map(r=>r.to))
+    const voters = explicit.length ? explicit : sources
+    const at = votedTime(voters,'at')
+    const to = votedTime(voters,'to')
+    if (at>=to-2) continue
     const {conflicts,conflictPenalty,objections} = penalties(starts,warnings,before,first.at,to)
-    const score = confidence(before,new Map(),[],[],false,conflictPenalty,objections,false,true)
-    result.push({unverified:true,score,at:first.at,last:Math.max(...sources.map(r=>r.at)),to,
+    const score = confidence(before,new Map(),[],[],false,conflictPenalty,objections,false,{unverified:true})
+    result.push({unverified:true,score,at,last:Math.max(...sources.map(r=>r.at)),to,
       sourceCount:before.size,numericCount:before.size-explicit.length,conflicts,objections,
       peaks:[],endCount:0,contextCount:0,
       examples:sources.slice(0,2).map(r=>stamp(r.at)+'  '+r.text.slice(0,36))})

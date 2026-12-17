@@ -20,9 +20,9 @@ assert.equal(detect(sparse.map(r=>({...r,user:'a'})),heat).length,0)
 assert.equal(detect(sparse.slice(0,3),heat).length,0)
 const rows = data.map(([at,text],i)=>anchor({at,text,user:String(i+1)}))
 const base = detect(rows)[0].score
-assert.equal(base,61)
+assert.equal(base,55)
 assert.equal(detect([...rows,...rows])[0].score,base)
-assert.equal(detect(sparse,heat)[0].score,63)
+assert.equal(detect(sparse,heat)[0].score,57)
 const stronger = [...rows,anchor({at:714,text:'广告跳过1306',user:'5'}),anchor({at:786,text:'欢迎回来',user:'6'}),anchor({at:787,text:'感谢工程师',user:'7'})]
 assert.ok(detect(stronger)[0].score>=85)
 assert.ok(detect(stronger,heat)[0].score>detect(stronger)[0].score)
