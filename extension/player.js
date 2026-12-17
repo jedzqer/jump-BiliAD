@@ -116,7 +116,7 @@
         return Number(mode)<=6 ? [{at:Number(at),user,text:node.textContent}] : []
       })
       const anchors = rows.map(anchor).filter(Boolean)
-      if (supplement && !detect(anchors,s.heat).length) return
+      if (supplement && !detect(anchors,s.heat).some(h=>!s.hits.length || !h.manualOnly)) return
       s.rows = anchors
       s.total = rows.length
       s.xml = true
@@ -137,7 +137,7 @@
       s.hits = detect(s.rows,s.heat)
       s.done++
       // Short videos can have a sampled segment even when the request succeeds.
-      if (s.duration<=360 && !s.hits.length && s.rows.some(r=>r.start && r.engineer))
+      if (s.duration<=360 && !s.hits.some(h=>!h.manualOnly) && s.rows.some(r=>r.start && r.engineer))
         s.backup ??= loadXml(s,true)
       console.info('[弹幕工程师] 第'+index+'段读取 '+rows.length+' 条弹幕，识别 '+s.hits.length+' 处提示')
     } catch(e) {
@@ -255,13 +255,13 @@
     const candidates = s.hits.filter(h=>t>=h.at && t<h.to-2 && h.to<v.duration &&
       !s.ignored.some(x=>Math.abs(x-h.to)<=4))
     const automatic = settings.autoSkip && Math.abs(v.duration-s.duration)<3 &&
-      candidates.length===1 && candidates[0].score>=settings.threshold
+      candidates.length===1 && !candidates[0].manualOnly && candidates[0].score>=settings.threshold
     if (!automatic || v.seeking || !box.isConnected) s.pending = null
     s.hit = automatic ? candidates[0] : candidates.find(h=>t<timing(h,settings).until)
     if (!s.hit) return box.remove()
     const parent = playerArea(v)
     if (box.parentNode!==parent) parent.append(box)
-    let prompt = '跳过疑似广告'
+    let prompt = s.hit.manualOnly ? '低置信度 · 手动跳过' : '跳过疑似广告'
     if (automatic && !v.seeking) {
       const {delay} = timing(s.hit,settings)
       const now = performance.now()
@@ -290,12 +290,13 @@
     const key = s.key
     if (s.paused) return {key,state:'idle',title:'本集识别已暂停',info:'切换到其他视频、分 P 或刷新后自动恢复。',command:'resume'}
     const items = s.hits.slice(0,10).map(h=>({
-      label:stamp(h.at)+' → '+stamp(h.to)+' · '+h.score+' 分'+(h.assisted?' · 高能辅助':h.indirect?' · 间接佐证':' · 多人报时'),
+      label:stamp(h.at)+' → '+stamp(h.to)+' · '+h.score+' 分'+(h.manualOnly?' · 仅手动跳转':h.assisted?' · 高能辅助':h.indirect?' · 间接佐证':' · 多人报时'),
       lines:['报时 '+h.sourceCount+' 人 · 广告讨论 '+h.contextCount+' 人 · 落点 '+h.endCount+' 人',
+        ...(h.manualOnly ? ['落点确认不足 · 总分上限 59 · 仅手动跳转'] : []),
         ...(h.numericCount ? ['其中纯数字报时 '+h.numericCount+' 人'+(h.numericCount===h.sourceCount?' · 总分上限 59':'')] : []),
         ...(h.reactions ? ['多人集中提示转场 +2'] : []),
         ...(h.conflicts || h.objections ? ['不同落点 '+h.conflicts+' 人 · 劝阻 '+h.objections+' 人'] : []),
-        ...(h.peaks.length?['高能双峰约 '+h.peaks.map(stamp).join(' / ')]:[]),...h.examples]
+        ...(h.peaks.length?['高能双峰约 '+h.peaks.map(stamp).join(' / ')+'（+5 分，受总分上限限制）']:[]),...h.examples]
     }))
     if (!items.length) {
       const lines = s.rows.filter(r=>r.start).slice(0,6).map(r=>stamp(r.at)+'  '+r.text.slice(0,40))

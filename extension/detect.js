@@ -73,7 +73,9 @@ function midpoint(list) {
 function heatPeaks(data,duration) {
   const a = data?.events?.default, step = data?.step_sec
   if (!Array.isArray(a) || a.length<5 || !Number.isFinite(step) || step<=0 ||
-      Math.abs(a.length*step-duration)>2*step || !a.every(n=>Number.isFinite(n)&&n>=0)) return null
+      !Number.isFinite(duration) || duration<=0 ||
+      // Short videos can include a few extra samples at the end.
+      Math.abs(a.length*step-duration)>Math.max(2*step,Math.min(4*step,duration*0.05)) || !a.every(n=>Number.isFinite(n)&&n>=0)) return null
   const baseline = midpoint([...a])
   const peaks = []
   for (let i=1;i<a.length-1;i++) {
@@ -88,14 +90,15 @@ function heatPeaks(data,duration) {
 function matchPeaks(heat,at,to) {
   if (!heat || heat.step>35) return []
   const radius = Math.min(22,Math.max(5,heat.step*0.8))
-  const nearest = t => heat.peaks.filter(p=>Math.abs(p-t)<=radius)
+  const nearest = (t,window) => heat.peaks.filter(p=>Math.abs(p-t)<=window)
     .sort((a,b)=>Math.abs(a-t)-Math.abs(b-t))[0]
-  const a=nearest(at), b=nearest(to)
+  // Viewers may start seeking a few seconds after the first timestamp.
+  const a=nearest(at,Math.max(7,radius)), b=nearest(to,radius)
   return b-a>=2*heat.step ? [a,b] : []
 }
 
 // Evidence points, not calibrated probabilities. Each role already has distinct users.
-function confidence(before,after,nearby,peaks,indirect,conflictPenalty,warnings,reactions) {
+function confidence(before,after,nearby,peaks,indirect,conflictPenalty,warnings,reactions,manualOnly) {
   const sources = [...before.values()]
   const ends = [...after.values()]
   const targets = sources.filter(r=>!r.numeric).map(r=>r.to)
@@ -109,7 +112,7 @@ function confidence(before,after,nearby,peaks,indirect,conflictPenalty,warnings,
   if (peaks.length) score += 5
   if (indirect) score = Math.min(score,74)
   if (sources.length===1 || ends.some(r=>r.shortThanks)) score = Math.min(score,69)
-  if (!targets.length) score = Math.min(score,59)
+  if (manualOnly || !targets.length) score = Math.min(score,59)
   else if (targets.length===1) score = Math.min(score,79)
   if (!nearby.length && !sources.some(r=>r.ad || r.engineer) && !ends.some(r=>r.ad))
     score = Math.min(score,82)
@@ -122,7 +125,7 @@ function detect(rows,heat) {
   const ends = sorted.filter(r=>r.confirm)
   const context = sorted.filter(r=>r.ad && !r.confirm && r.to===null)
   const warnings = sorted.filter(r=>r.warning)
-  const hits = []
+  const hits = [], tentative = []
   for (let i=0;i<starts.length;i++) {
     const first = starts[i]
     if (hits.some(h=>Math.abs(h.to-first.to)<=4)) continue
@@ -163,20 +166,26 @@ function detect(rows,heat) {
     }
     const nearby = [...new Map(context.filter(r=>r.at>=first.at-8 && r.at<=target-5
       && !before.has(r.user) && !after.has(r.user)).map(r=>[r.user,r])).values()]
-    const indirect = after.size<2
+    let indirect = after.size<2, manualOnly = false
     if (assisted && (indirect || !nearby.length)) continue
     if (indirect) {
-      if (nearby.length<2 || engineers<2) continue
+      if (engineers<2) continue
       const phrases = new Map()
       for (const r of sorted) {
         if (!r.phrase || Math.abs(r.at-target)>4 || before.has(r.user) || nearby.some(a=>a.user===r.user)) continue
         if (!phrases.has(r.phrase)) phrases.set(r.phrase,new Map())
         phrases.get(r.phrase).set(r.user,r)
       }
-      const repeated = [...phrases.values()].find(group=>group.size>=3)
-      if (!repeated) continue
-      after.clear()
-      for (const [id,r] of repeated) after.set(id,r)
+      const repeated = nearby.length>=2 && [...phrases.values()].find(group=>group.size>=3)
+      if (repeated) {
+        after.clear()
+        for (const [id,r] of repeated) after.set(id,r)
+      } else {
+        const [end] = after.values()
+        if (!end?.engineer || end.to===null) continue
+        indirect = false
+        manualOnly = true
+      }
     }
     const evidence = [...before.values(),...after.values()]
     if (!nearby.length && !evidence.some(r=>r.ad || r.engineer || (r.confirm && r.to!==null))) continue
@@ -192,12 +201,17 @@ function detect(rows,heat) {
     const reactions = engineers>0 && new Set(sorted.filter(r=>r.reaction && r.at>=first.at-3 &&
       r.at<=Math.min(first.at+12,target-5) && !before.has(r.user) && !after.has(r.user) &&
       !nearby.some(a=>a.user===r.user)).map(r=>r.user)).size>=3
-    const score = confidence(before,after,nearby,peaks,indirect,conflictPenalty,objections,reactions)
+    const score = confidence(before,after,nearby,peaks,indirect,conflictPenalty,objections,reactions,manualOnly)
     const last = Math.max(...(explicit.length ? explicit : sources).map(r=>r.at))
-    hits.push({score,conflicts,objections,at:first.at,last,to,indirect,assisted,peaks,sourceCount:before.size,endCount:after.size,
+    const results = manualOnly ? tentative : hits
+    results.push({manualOnly,score,conflicts,objections,at:first.at,last,to,indirect,assisted,peaks,sourceCount:before.size,endCount:after.size,
       contextCount:nearby.length,numericCount:sources.length-explicit.length,reactions,
       examples:[...Array.from(before.values()).slice(0,2),...nearby.slice(0,1),...Array.from(after.values()).slice(0,2)]
         .map(r=>stamp(r.at)+'  '+r.text.slice(0,36))})
+  }
+  // A later cluster with stronger evidence takes precedence.
+  for (const h of tentative) {
+    if (!hits.some(other=>Math.abs(other.to-h.to)<=4)) hits.push(h)
   }
   return hits
 }

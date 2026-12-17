@@ -2,7 +2,7 @@ const {chromium} = require('playwright')
 const assert = require('node:assert/strict')
 const path = require('node:path').resolve('extension')
 const fs = require('node:fs')
-const {anchor,detect} = require('./extension/detect')
+const {anchor,detect,heatPeaks} = require('./extension/detect')
 
 require('./extension/settings')
 const {timing} = globalThis.biliDmSettings
@@ -11,6 +11,19 @@ function testEvidence() {
   for (const [score,delay,until] of [[100,0,10],[85,0,10],[84,2,14],[60,2,14],[59,4,18],[0,4,18]])
     assert.deepEqual(timing({score,last:0,to:100}),{delay,until})
   const match = data=>detect(data.map(([at,text],i)=>anchor({at,text,user:(i+1).toString(16)})).filter(Boolean))[0]
+  const curve = Array(90).fill(1)
+  curve[40] = 20
+  curve[49] = 30
+  const data = {step_sec:3,events:{default:curve}}
+  const heat = heatPeaks(data,260)
+  assert.equal(heatPeaks(data,200),null)
+  const weak = [[113.277,'前方229工程'],[113.845,'228工程师'],[147.686,'感谢228工程师']]
+  const rows = weak.map(([at,text],i)=>anchor({at,text,user:String(i+1)}))
+  const [candidate] = detect(rows,heat)
+  assert.deepEqual(candidate.peaks,[120,147])
+  assert.equal(candidate.score,59)
+  assert.equal(candidate.manualOnly,true)
+  assert.equal(detect([...rows,anchor({at:114,text:'别跳',user:'4'})],heat)[0].score,43)
   const numbers = [[710,'1314'],[711,'１３１４！'],[712,'一三一四']]
   const landing = [[794,'感谢1314工程'],[795,'欢迎回来']]
   assert.equal(match(numbers),undefined)
@@ -49,8 +62,11 @@ function testEvidence() {
   assert.equal(match([...clear,...spam.map(()=>[713,'1325'])]).score,70)
   assert.equal(match([...clear,[713,'13:25']]).score,64)
   const fire = [[122,'259工程'],[123,'258是个好工程'],[125,'258工程是一个好班'],[182,'感谢258工程']]
-  assert.equal(match(fire),undefined)
-  assert.equal(match([...fire,[190,'谢谢']]),undefined)
+  assert.equal(match(fire).manualOnly,true)
+  assert.equal(match([...fire,[190,'谢谢']]).manualOnly,true)
+  assert.equal(match(fire.slice(0,3)),undefined)
+  assert.equal(match(fire.slice(2)),undefined)
+  assert.equal(match([...fire.slice(0,3),[182,'欢迎回来']]),undefined)
   const hit = match([...fire,[180,'谢谢']])
   assert.equal(hit.to,178)
   assert.equal(hit.score,69)
@@ -110,7 +126,7 @@ async function run() {
     const p = await ctx.newPage()
     p.setDefaultTimeout(5000)
     popup.setDefaultTimeout(5000)
-    let failed = true
+    let failed = true, weak = false
     const headers = {'access-control-allow-origin':'*'}
     await p.route('**/*',route=>{
       const url = route.request().url()
@@ -121,7 +137,7 @@ async function run() {
         return route.fulfill({headers,json:{data:{pages:[{page:1,cid:123456,duration:900}]}}})
       }
       if (url.includes('.xml')) {
-        const rows = [[708,'1305'],[710,'13：06秒'],[786,'感谢1306工程师'],[787,'谢谢工程师']]
+        const rows = weak ? [[113.277,'前方229工程'],[113.845,'228工程师又要去监督工程了'],[147.686,'感谢228工程师']] : [[708,'1305'],[710,'13：06秒'],[786,'感谢1306工程师'],[787,'谢谢工程师']]
         return route.fulfill({headers,body:'<i>'+rows.map(([t,s],i)=>
           '<d p="'+t+',1,0,0,0,0,'+(i+1)+'">'+s+'</d>').join('')+'</i>'})
       }
@@ -269,6 +285,17 @@ async function run() {
     await popup.waitForFunction(()=>document.querySelector('#undoKey').value==='KeyC')
     await popup.locator('#resetKeys').click()
     await popup.waitForFunction(()=>document.querySelector('#undoKey').value==='KeyZ')
+    weak = true
+    for (const autoSkip of [false,true]) {
+      await popup.evaluate(autoSkip=>chrome.storage.local.set({autoSkip,threshold:0}),autoSkip)
+      await video.evaluate(v=>{v.pause();v.currentTime=114})
+      await p.evaluate(auto=>history.replaceState(null,'','/video/BVweak'+auto+'/'),autoSkip)
+      await box.getByText('低置信度 · 手动跳过').waitFor()
+      await marker.waitFor()
+      assert.ok(Math.abs((await marker.boundingBox()).width-824*(148-113.277)/900)<1)
+      await p.keyboard.press('Enter')
+      assert.equal(await video.evaluate(v=>v.currentTime),148)
+    }
     console.log('Manual and automatic cancellation, late entry and custom delay passed')
     console.log('Range, persistence, threshold, automatic skip and undo passed')
     console.log('Offline popup, retry, pause, resume and keyboard checks passed')
