@@ -19,6 +19,19 @@ function testEvidence() {
   for (const [score,delay,until] of [[100,0,10],[85,0,10],[84,2,14],[60,2,14],[59,4,18],[0,4,18]])
     assert.deepEqual(timing({score,last:0,to:100}),{delay,until})
   const match = data=>detect(data.map(([at,text],i)=>anchor({at,text,user:(i+1).toString(16)})).filter(Boolean))[0]
+  const titled = [[614.402,'1154'],[615.246,'11.53'],[617.687,'我是1154先生，你知道我为什么在这里'],
+    [630.797,'这波接广也是很讽刺的'],[718.613,'谢谢你1154先生']]
+  assert.equal(match(titled).to,714)
+  assert.equal(match(titled).manualOnly,true)
+  assert.equal(match(titled.filter((_,i)=>i!==3)),undefined)
+  assert.equal(match(titled.filter((_,i)=>i!==4)),undefined)
+  assert.equal(match(titled.slice(2)),undefined)
+  assert.equal(match([...titled.slice(0,4),[718.613,'感谢1152先生']]),undefined)
+  assert.equal(anchor({at:615,text:'１１．５４',user:'a'}).to,714)
+  assert.equal(anchor({at:718,text:'感谢1154先生',user:'a'}).confirm,true)
+  for (const text of ['11.60','11.5','11.54.2','版本11.54']) {
+    assert.equal(anchor({at:615,text,user:'a'}),undefined)
+  }
   const curve = Array(90).fill(1)
   curve[40] = 20
   curve[49] = 30

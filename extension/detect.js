@@ -46,11 +46,12 @@ function anchor({at,text,user}) {
   if (/骗子|假的/.test(s)) return
   const normalized = s.replace(/[零〇一二三四五六七八九]{3,5}/g, digits =>
     [...digits].map(c=>Math.max(0,'零一二三四五六七八九'.indexOf(c))).join(''))
-  const times = [...normalized.matchAll(/(?<!\d)(\d{1,3})[:分]([0-5]?\d)秒?(?!\d)|(?<!\d)(\d{1,3})([0-5]\d)(?!\d)/g)]
+  const times = [...normalized.matchAll(/(?<!\d)(\d{1,3})[:分]([0-5]?\d)秒?(?!\d)|(?<![\d.])(\d{1,3})\.([0-5]\d)(?!\d|\.\d)|(?<!\d)(\d{1,3})([0-5]\d)(?!\d)/g)]
   if (times.length>1) return
   const m = times[0]
-  const to = m ? Number(m[1]??m[3])*60+Number(m[2]??m[4]) : null
-  const engineer = /工程师|\d(?:是(?:一)?个好)?工程|航班起飞|空降|传送门|指路|坐标|跳过|直达/.test(normalized)
+  const to = m ? Number(m[1]??m[3]??m[5])*60+Number(m[2]??m[4]??m[6]) : null
+  const titled = !!m && /^先生/.test(normalized.slice(m.index+m[0].length))
+  const engineer = titled || /工程师|\d(?:是(?:一)?个好)?工程|航班起飞|空降|传送门|指路|坐标|跳过|直达/.test(normalized)
   const thanks = /谢|感恩|辛苦|致敬|多亏/.test(s)
   const ad = /广告|恰(?:个|口|一口|上|到)?(?:饭|米)|接广|广子|商单|金主|甲方|赞助|植入|口播|推广/.test(s)
   if (!m && !ad && /整段垮掉|哦对了|完播率消失小技巧/.test(s)) return {at,text,user,reaction:true}
@@ -62,7 +63,7 @@ function anchor({at,text,user}) {
   const start = !!m && !thanks && !landed && to-at>=6 && to-at<=240 && (plain || engineer || ad || aviation)
   const phrase = !m && !ad && !confirm && /^(?!.*(.)\1\1)[一-龥]{4,12}$/.test(s) ? s : null
   const numeric = aviation || !!plain && /^\d+$/.test(m[0])
-  if (start || confirm || phrase || (ad && !m)) return {at,text,user,to,start,confirm,ad,engineer,phrase,numeric,aviation}
+  if (start || confirm || phrase || (ad && !m)) return {at,text,user,to,start,confirm,ad,engineer,titled,phrase,numeric,aviation}
 }
 
 function midpoint(list) {
@@ -173,9 +174,12 @@ function detect(rows,heat) {
     let indirect = after.size<2, manualOnly = false
     if (assisted && (indirect || !nearby.length)) continue
     if (indirect) {
+      const [end] = after.values()
       const heatSupport = peaks.length && engineers && nearby.length && sources.length>=2 &&
         sources.every(r=>(r.engineer || r.aviation) && Math.abs(r.to-target)<=1)
-      if (engineers<2 && !heatSupport) continue
+      const titleSupport = end?.titled && nearby.length && sources.some(r=>r.titled && r.to===end.to) &&
+        sources.filter(r=>Math.abs(r.to-end.to)<=1).length>=2
+      if (engineers<2 && !heatSupport && !titleSupport) continue
       const phrases = new Map()
       for (const r of sorted) {
         if (!r.phrase || Math.abs(r.at-target)>4 || before.has(r.user) || nearby.some(a=>a.user===r.user)) continue
@@ -187,7 +191,6 @@ function detect(rows,heat) {
         after.clear()
         for (const [id,r] of repeated) after.set(id,r)
       } else {
-        const [end] = after.values()
         if (!heatSupport && (!end?.engineer || end.to===null)) continue
         indirect = false
         manualOnly = true

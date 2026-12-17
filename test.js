@@ -65,6 +65,7 @@ async function run(){
    assert.equal(await box.count(),0)
  }
  }
+ await checkVideo('BV1DPCjzdEDd',[[622,714]])
  await checkVideo('BV1xMCdz4E8K',[[114,148]])
  await checkVideo('BV1qhkQzwETR',[[126,178]])
  await checkVideo('BV1eLnv6rE7e',[[114,170,1.1]])
