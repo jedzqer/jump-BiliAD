@@ -1,4 +1,5 @@
 (() => {
+  if (!globalThis.chrome?.runtime?.id) return
   let state, held = false
   let settings = defaults
   watchSettings(values=>settings=values,()=>settings=defaults)
@@ -86,7 +87,7 @@
     if (!response.ok) throw Error('HTTP ' + response.status)
     return response
   }
-  async function loadXml(s) {
+  async function loadXml(s,supplement=false) {
     try {
       const res = await fetch('https://comment.bilibili.com/'+s.cid+'.xml',
         options(s))
@@ -98,12 +99,14 @@
         const [at,mode,,,,,user] = node.getAttribute('p').split(',')
         return Number(mode)<=6 ? [{at:Number(at),user,text:node.textContent}] : []
       })
-      s.rows = rows.map(anchor).filter(Boolean)
+      const anchors = rows.map(anchor).filter(Boolean)
+      if (supplement && !detect(anchors,s.heat).length) return
+      s.rows = anchors
       s.total = rows.length
       s.xml = true
       s.error = ''
       s.hits = detect(s.rows,s.heat)
-    } catch(e) { s.error = '备用弹幕读取失败 · '+e.message }
+    } catch(e) { if (!supplement) s.error = '备用弹幕读取失败 · '+e.message }
   }
   async function load(s,index) {
     if (s.xml) return
@@ -117,6 +120,9 @@
       s.rows.push(...rows.map(anchor).filter(Boolean))
       s.hits = detect(s.rows,s.heat)
       s.done++
+      // Short videos can have a sampled segment even when the request succeeds.
+      if (s.duration<=360 && !s.hits.length && s.rows.some(r=>r.start && r.engineer))
+        s.backup ??= loadXml(s,true)
       console.info('[弹幕工程师] 第'+index+'段读取 '+rows.length+' 条弹幕，识别 '+s.hits.length+' 处提示')
     } catch(e) {
       if (s!==state || s.xml) return
@@ -234,7 +240,7 @@
       !s.ignored.some(x=>Math.abs(x-h.to)<=4))
     const automatic = settings.autoSkip && !v.paused && !v.seeking && !v.ended &&
       v.readyState>=2 && Math.abs(v.duration-s.duration)<3 && candidates.length===1 &&
-      candidates[0].score>=settings.threshold
+      candidates[0].score>=settings.threshold && t>=candidates[0].autoAt
     s.hit = automatic ? candidates[0] : candidates.find(h=>t<h.until)
     if (!s.hit) return box.remove()
     const parent = playerArea(v)
@@ -252,6 +258,8 @@
     const items = s.hits.slice(0,10).map(h=>({
       label:stamp(h.at)+' → '+stamp(h.to)+' · '+h.score+' 分'+(h.assisted?' · 高能辅助':h.indirect?' · 间接佐证':' · 多人报时'),
       lines:['报时 '+h.sourceCount+' 人 · 广告讨论 '+h.contextCount+' 人 · 落点 '+h.endCount+' 人',
+        ...(h.numericCount ? ['其中纯数字报时 '+h.numericCount+' 人'+(h.numericCount===h.sourceCount?' · 总分上限 59':'')] : []),
+        ...(h.reactions ? ['多人集中提示转场 +2'] : []),
         ...(h.conflicts || h.objections ? ['不同落点 '+h.conflicts+' 人 · 劝阻 '+h.objections+' 人'] : []),
         ...(h.peaks.length?['高能双峰约 '+h.peaks.map(stamp).join(' / ')]:[]),...h.examples]
     }))

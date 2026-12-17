@@ -11,12 +11,18 @@ function watchSettings(update,failed) {
   async function refresh() {
     const request = ++revision
     try {
+      if (!chrome.runtime?.id) return failed()
       const values = await chrome.storage.local.get(defaults)
-      if (request===revision) update(readSettings(values))
+      if (request!==revision) return
+      if (!chrome.runtime?.id) return failed()
+      update(readSettings(values))
     } catch { if (request===revision) failed() }
   }
-  chrome.storage.onChanged.addListener((changes,area)=>{
-    if (area==='local' && ('autoSkip' in changes || 'threshold' in changes)) refresh()
-  })
+  try {
+    if (!globalThis.chrome?.runtime?.id || !chrome.storage?.local) return failed()
+    chrome.storage.onChanged.addListener((changes,area)=>{
+      if (area==='local' && ('autoSkip' in changes || 'threshold' in changes)) refresh()
+    })
+  } catch { return failed() }
   refresh()
 }

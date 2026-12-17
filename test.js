@@ -20,10 +20,10 @@ assert.equal(detect(sparse.map(r=>({...r,user:'a'})),heat).length,0)
 assert.equal(detect(sparse.slice(0,3),heat).length,0)
 const rows = data.map(([at,text],i)=>anchor({at,text,user:String(i+1)}))
 const base = detect(rows)[0].score
-assert.equal(base,74)
+assert.equal(base,61)
 assert.equal(detect([...rows,...rows])[0].score,base)
-assert.ok(detect(sparse,heat)[0].score<base)
-const stronger = [...rows,anchor({at:714,text:'广告跳过1306',user:'5'}),anchor({at:786,text:'欢迎回来',user:'6'})]
+assert.equal(detect(sparse,heat)[0].score,63)
+const stronger = [...rows,anchor({at:714,text:'广告跳过1306',user:'5'}),anchor({at:786,text:'欢迎回来',user:'6'}),anchor({at:787,text:'感谢工程师',user:'7'})]
 assert.ok(detect(stronger)[0].score>=85)
 assert.ok(detect(stronger,heat)[0].score>detect(stronger)[0].score)
 for (const text of ['别跳','1406']) {
@@ -35,23 +35,24 @@ async function run(){
  try{
  const p=await ctx.newPage()
  p.on('console',m=>{if(m.text().includes('弹幕工程师'))console.log(m.text())})
- await p.goto('https://www.bilibili.com/video/BV1MUCxzmEQy/',{waitUntil:'domcontentloaded'})
+ async function checkVideo(bvid,intervals){
+ await p.goto('https://www.bilibili.com/video/'+bvid+'/',{waitUntil:'domcontentloaded'})
  const video=p.locator('#bilibili-player video').first()
- await p.waitForFunction(()=>document.querySelector('#bilibili-player video')?.duration>2500)
+ await p.waitForFunction(t=>document.querySelector('#bilibili-player video')?.duration>t,intervals.at(-1)[1])
  const box=p.locator('#dm-engineer')
- for(const [at,to] of [[1803,1954],[2423,2469]]) {
+ for(const [at,to,tolerance=0.1] of intervals) {
    await video.evaluate((v,t)=>{v.pause();v.currentTime=t;document.activeElement.blur()},at)
    await box.waitFor({timeout:10000})
    console.log(await box.locator('b').innerText())
    for (const track of ['progress','shadow-progress']) {
      const marker=p.locator('.bpx-player-'+track+'-schedule-wrap .dm-engineer-ranges i')
      await marker.first().waitFor({state:"attached",timeout:5000})
-     assert.ok(await marker.evaluateAll((ranges,{at,to})=>ranges.some(range=>{
+     assert.ok(await marker.evaluateAll((ranges,{at,to,tolerance})=>ranges.some(range=>{
        const duration=document.querySelector('#bilibili-player video').duration
        const start=parseFloat(range.style.left)*duration/100
        const end=start+parseFloat(range.style.width)*duration/100
-       return start<=at+0.1 && Math.abs(end-to)<0.1
-     }),{at,to}))
+       return start<=at+0.1 && Math.abs(end-to)<tolerance
+     }),{at,to,tolerance}))
    }
    await video.evaluate(v=>{window.seeks=[];v.addEventListener('seeking',()=>window.seeks.push(v.currentTime))})
    await p.keyboard.press('Enter')
@@ -60,9 +61,17 @@ async function run(){
    console.log(current)
    const seeks=await p.evaluate(()=>window.seeks)
    console.log(seeks)
-   assert.ok(seeks.some(t=>Math.abs(t-to)<0.1))
+   assert.ok(seeks.some(t=>Math.abs(t-to)<tolerance))
    assert.equal(await box.count(),0)
  }
+ }
+ await checkVideo('BV1qhkQzwETR',[[126,178]])
+ await checkVideo('BV1eLnv6rE7e',[[114,170,1.1]])
+ const response=await ctx.request.get('https://api.bilibili.com/x/web-interface/view?bvid=BV1MUCxzmEQy',
+   {headers:{Referer:'https://www.bilibili.com/'}})
+ const {data}=await response.json()
+ if(data?.cid!==44356930824) console.warn('旧版双区间视频不可用，当前 CID',data?.cid)
+ else await checkVideo('BV1MUCxzmEQy',[[1803,1954],[2423,2469]])
  }finally{await ctx.close()}
 }
 run()

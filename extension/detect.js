@@ -50,15 +50,18 @@ function anchor({at,text,user}) {
   if (times.length>1) return
   const m = times[0]
   const to = m ? Number(m[1]??m[3])*60+Number(m[2]??m[4]) : null
-  const engineer = /工程师|\d工程|航班起飞|空降|传送门|指路|坐标|跳过|直达/.test(normalized)
+  const engineer = /工程师|\d(?:是(?:一)?个好)?工程|航班起飞|空降|传送门|指路|坐标|跳过|直达/.test(normalized)
   const thanks = /谢|感恩|辛苦|致敬|多亏/.test(s)
-  const ad = /广告|恰饭|接广|商单|金主|甲方|赞助|植入|口播|推广/.test(s)
+  const ad = /广告|恰(?:个|口|一口|上|到)?(?:饭|米)|接广|广子|商单|金主|甲方|赞助|植入|口播|推广/.test(s)
+  if (!m && !ad && /整段垮掉|哦对了|完播率消失小技巧/.test(s)) return {at,text,user,reaction:true}
+  if (/^(谢谢|感谢)[!。~]*$/.test(s)) return {at,text,user,to:null,shortThanks:true}
   const landed = /欢迎回来|着陆|落地|降落成功|空降成功|精准降落|空降部队|正片继续|回到正片|广告结束|恰饭结束|正片开始/.test(s)
   const confirm = landed || (thanks && (engineer || !!m))
   const plain = m && !normalized.replace(m[0],'').replace(/[!。,.~，]/g,'')
   const start = !!m && !thanks && !landed && to-at>=6 && to-at<=240 && (plain || engineer || ad)
   const phrase = !m && !ad && !confirm && /^(?!.*(.)\1\1)[一-龥]{4,12}$/.test(s) ? s : null
-  if (start || confirm || phrase || (ad && !m)) return {at,text,user,to,start,confirm,ad,engineer,phrase}
+  const numeric = !!plain && /^\d+$/.test(m[0])
+  if (start || confirm || phrase || (ad && !m)) return {at,text,user,to,start,confirm,ad,engineer,phrase,numeric}
 }
 
 function midpoint(list) {
@@ -92,19 +95,33 @@ function matchPeaks(heat,at,to) {
 }
 
 // Evidence points, not calibrated probabilities. Each role already has distinct users.
-function confidence(before,after,nearby,peaks,indirect,conflicts,warnings) {
+function confidence(before,after,nearby,peaks,indirect,conflictPenalty,warnings,reactions) {
   const sources = [...before.values()]
   const ends = [...after.values()]
-  const targets = sources.map(r=>r.to)
+  const targets = sources.filter(r=>!r.numeric).map(r=>r.to)
   const spread = Math.max(...targets)-Math.min(...targets)
-  let score = 35 + 7*Math.min(4,sources.length) + 4*Math.min(3,nearby.length)
+  const numericPoints = Math.min(4,2*(sources.length-targets.length))
+  let score = 35 + Math.min(28,7*targets.length+numericPoints) + 4*Math.min(3,nearby.length)
+  if (reactions) score += 2
   score += indirect ? 4 : 6*Math.min(4,ends.length)
-  if (sources.length>1) score += spread<=1 ? 8 : spread<=2 ? 4 : -6
+  if (targets.length>1) score += spread<=1 ? 8 : spread<=2 ? 4 : -6
   if (sources.some(r=>r.ad) || ends.some(r=>r.to!==null || r.ad)) score += 5
   if (peaks.length) score += 5
   if (indirect) score = Math.min(score,74)
-  if (sources.length===1) score = Math.min(score,69)
-  return Math.max(0,Math.min(100,score)-Math.min(30,conflicts*10)-Math.min(40,warnings*15))
+  if (sources.length===1 || ends.some(r=>r.shortThanks)) score = Math.min(score,69)
+  if (!targets.length) score = Math.min(score,59)
+  else if (targets.length===1) score = Math.min(score,79)
+  if (!nearby.length && !sources.some(r=>r.ad || r.engineer) && !ends.some(r=>r.ad))
+    score = Math.min(score,82)
+  return Math.max(0,Math.min(100,score)-conflictPenalty-Math.min(40,warnings*16))
+}
+
+function jumpTiming(at,last,to,score) {
+  const delay = score>=85 ? 0 : score>=75 ? 2 : 4
+  return {
+    autoAt:at+Math.min(delay,(to-at)/3),
+    until:Math.min(to-2,last+12+2*delay)
+  }
 }
 
 function detect(rows,heat) {
@@ -117,12 +134,23 @@ function detect(rows,heat) {
   for (let i=0;i<starts.length;i++) {
     const first = starts[i]
     if (hits.some(h=>Math.abs(h.to-first.to)<=4)) continue
+    // Let explicit timestamps anchor the full window, even after an early number.
+    if (first.numeric && starts.some(r=>!r.numeric && r.at>=first.at && r.at<=first.at+30 &&
+      Math.abs(r.to-first.to)<=4)) continue
     const before = new Map()
     for (let j=i;j<starts.length && starts[j].at<=first.at+30;j++) {
       const r = starts[j]
-      if (Math.abs(r.to-first.to)<=4 && !before.has(r.user)) before.set(r.user,r)
+      if (Math.abs(r.to-first.to)<=4 && (!before.has(r.user) || (before.get(r.user).numeric && !r.numeric))) before.set(r.user,r)
     }
-    const target = midpoint([...before.values()].map(r=>r.to))
+    if (!first.numeric) {
+      for (let j=i-1;j>=0 && starts[j].at>=first.at-4;j--) {
+        const r = starts[j]
+        if (r.numeric && Math.abs(r.to-first.to)<=4 && !before.has(r.user)) before.set(r.user,r)
+      }
+    }
+    const sources = [...before.values()]
+    const explicit = sources.filter(r=>!r.numeric)
+    const target = midpoint((explicit.length ? explicit : sources).map(r=>r.to))
     const peaks = matchPeaks(heat,first.at,target)
     const assisted = before.size===1
     if (assisted && (!peaks.length || !(first.engineer || first.ad))) continue
@@ -132,12 +160,21 @@ function detect(rows,heat) {
       if (r.to!==null && Math.abs(r.to-target)>2) continue
       if (!after.has(r.user) || after.get(r.user).to===null) after.set(r.user,r)
     }
+    const engineers = sources.filter(r=>r.engineer).length
+    if (after.size===1 && engineers>=2) {
+      const [end] = after.values()
+      if (end.engineer && end.to!==null) {
+        const thanks = sorted.find(r=>r.shortThanks && Math.abs(r.at-target)<=5 &&
+          Math.abs(r.at-end.at)<=4 && !before.has(r.user) && !after.has(r.user))
+        if (thanks) after.set(thanks.user,thanks)
+      }
+    }
     const nearby = [...new Map(context.filter(r=>r.at>=first.at-8 && r.at<=target-5
       && !before.has(r.user) && !after.has(r.user)).map(r=>[r.user,r])).values()]
     const indirect = after.size<2
     if (assisted && (indirect || !nearby.length)) continue
     if (indirect) {
-      if (nearby.length<2 || [...before.values()].filter(r=>r.engineer).length<2) continue
+      if (nearby.length<2 || engineers<2) continue
       const phrases = new Map()
       for (const r of sorted) {
         if (!r.phrase || Math.abs(r.at-target)>4 || before.has(r.user) || nearby.some(a=>a.user===r.user)) continue
@@ -151,14 +188,22 @@ function detect(rows,heat) {
     }
     const evidence = [...before.values(),...after.values()]
     if (!nearby.length && !evidence.some(r=>r.ad || r.engineer || (r.confirm && r.to!==null))) continue
-    const to = midpoint(evidence.filter(r=>r.to!==null).map(r=>r.to))
-    const conflicts = new Set(starts.filter(r=>Math.abs(r.at-first.at)<=15 &&
-      Math.abs(r.to-to)>4 && !before.has(r.user)).map(r=>r.user)).size
+    const timed = evidence.filter(r=>r.to!==null && !r.numeric)
+    const to = timed.length ? midpoint(timed.map(r=>r.to)) : target
+    const others = starts.filter(r=>Math.abs(r.at-first.at)<=15 &&
+      Math.abs(r.to-to)>4 && !before.has(r.user))
+    const conflicts = new Set(others.map(r=>r.user)).size
+    const clearConflicts = new Set(others.filter(r=>!r.numeric).map(r=>r.user)).size
+    const conflictPenalty = Math.min(30,10*clearConflicts + Math.min(4,2*(conflicts-clearConflicts)))
     const objections = new Set(warnings.filter(r=>Math.abs(r.at-first.at)<=12 ||
       Math.abs(r.at-to)<=12).map(r=>r.user)).size
-    const score = confidence(before,after,nearby,peaks,indirect,conflicts,objections)
-    hits.push({score,conflicts,objections,at:first.at,until:Math.max(...[...before.values()].map(r=>r.at))+12,to,indirect,assisted,peaks,sourceCount:before.size,endCount:after.size,
-      contextCount:new Set(nearby.map(r=>r.user)).size,
+    const reactions = engineers>0 && new Set(sorted.filter(r=>r.reaction && r.at>=first.at-3 &&
+      r.at<=Math.min(first.at+12,target-5) && !before.has(r.user) && !after.has(r.user) &&
+      !nearby.some(a=>a.user===r.user)).map(r=>r.user)).size>=3
+    const score = confidence(before,after,nearby,peaks,indirect,conflictPenalty,objections,reactions)
+    const last = Math.max(...(explicit.length ? explicit : sources).map(r=>r.at))
+    hits.push({score,conflicts,objections,at:first.at,...jumpTiming(first.at,last,to,score),to,indirect,assisted,peaks,sourceCount:before.size,endCount:after.size,
+      contextCount:nearby.length,numericCount:sources.length-explicit.length,reactions,
       examples:[...Array.from(before.values()).slice(0,2),...nearby.slice(0,1),...Array.from(after.values()).slice(0,2)]
         .map(r=>stamp(r.at)+'  '+r.text.slice(0,36))})
   }

@@ -2,8 +2,96 @@ const {chromium} = require('playwright')
 const assert = require('node:assert/strict')
 const path = require('node:path').resolve('extension')
 const fs = require('node:fs')
+const {anchor,detect} = require('./extension/detect')
+
+function testEvidence() {
+  const match = data=>detect(data.map(([at,text],i)=>anchor({at,text,user:(i+1).toString(16)})).filter(Boolean))[0]
+  const numbers = [[710,'1314'],[711,'１３１４！'],[712,'一三一四']]
+  const landing = [[794,'感谢1314工程'],[795,'欢迎回来']]
+  assert.equal(match(numbers),undefined)
+  assert.equal(match([...numbers,...landing]).score,56)
+  const spam = Array.from({length:40},()=>[713,'1314'])
+  assert.equal(match([...numbers,...spam,...landing,[720,'有广子'],[796,'感谢工程师']]).score,59)
+  const clear = [[710,'13:14'],[711,'13分14秒'],...landing]
+  assert.equal(match(clear).score,74)
+  for (const text of ['感谢金主催更','甲方爸爸','恰饭','恰个饭','恰一口饭','恰米','有广子','甲方金主恰饭']) {
+    assert.equal(match([...clear,[721,text]]).score,78)
+  }
+  const ads = ['甲方','金主','恰饭','商单'].map(text=>[721,text])
+  assert.equal(match([...clear,...ads]).score,86)
+  const strong = [[716,'1314工程'],[717,'1314工程'],[718,'1314工程'],[719,'1314工程'],
+    ...ads,...landing,[796,'欢迎回来'],[797,'感谢工程师']]
+  const early = match([[690,'1314'],...strong])
+  assert.equal(early.at,716)
+  assert.equal(early.autoAt,716)
+  assert.equal(early.until,731)
+  assert.equal(early.numericCount,0)
+  assert.equal(match([...strong,[720,'别跳']]).score,84)
+  const mixed = match([[709,'1314'],[710,'13:14'],...spam,...ads,...landing,[796,'欢迎回来'],[797,'感谢工程师']])
+  assert.equal(mixed.score,79)
+  assert.equal(mixed.at,710)
+  assert.equal(mixed.autoAt,712)
+  assert.equal(mixed.until,726)
+  assert.equal(match([...clear,[712,'13:14'],[713,'13:14'],[796,'欢迎回来'],[797,'欢迎回来']]).score,82)
+  const short = match([[788,'1314工程'],[788,'1314工程'],[794,'欢迎回来'],[795,'欢迎回来']])
+  assert.equal(short.autoAt,790)
+  assert.equal(short.until,792)
+  assert.equal(match([...clear,[722,'开饭了']]).score,74)
+  const sameUser = [...clear,...ads].map(([at,text],i)=>anchor({at,text,user:i<4?String(i+1):'a'}))
+  assert.equal(detect(sameUser)[0].score,78)
+  assert.equal(match([...clear,...spam]).score,78)
+  assert.equal(match([...clear,...spam.map(()=>[713,'1317'])]).to,794)
+  assert.equal(match([...clear,...spam.map(()=>[713,'1325'])]).score,70)
+  assert.equal(match([...clear,[713,'13:25']]).score,64)
+  const fire = [[122,'259工程'],[123,'258是个好工程'],[125,'258工程是一个好班'],[182,'感谢258工程']]
+  assert.equal(match(fire),undefined)
+  assert.equal(match([...fire,[190,'谢谢']]),undefined)
+  const hit = match([...fire,[180,'谢谢']])
+  assert.equal(hit.to,178)
+  assert.equal(hit.score,69)
+  const dam = [[105,'250工程是个好工程'],[113,'二五一工程'],[170,'欢迎回来'],[174,'感谢工程师']]
+  const cues = [[110,'整段垮掉'],[111,'哦对了'],[112,'完播率消失小技巧']]
+  assert.equal(match(cues),undefined)
+  assert.equal(match([...dam,...cues.slice(1)]).score,match(dam).score)
+  assert.equal(match([...dam,...cues]).score,match(dam).score+2)
+  const twoRanges = [[1801,'三二三六工程'],[1824,'3232工程'],[1953,'欢迎回来'],[1954,'欢迎回来'],
+    [2421,'4108工程'],[2423,'4111航班起飞'],[2428,'4109工程'],[2435,'金主上身？'],[2440,'甲方'],
+    [2465,'约翰内斯堡'],[2466,'约翰内斯堡'],[2467,'约翰内斯堡']]
+  const hits = detect(twoRanges.map(([at,text],i)=>anchor({at,text,user:(i+1).toString(16)})))
+  assert.deepEqual(hits.map(h=>[h.to,h.indirect]),[[1954,false],[2469,true]])
+}
+
+async function testSettings() {
+  const source = fs.readFileSync(path+'/settings.js','utf8')
+  const runtime = {id:'test'}
+  const results = []
+  function start(storage) {
+    const watch = require('node:vm').runInNewContext(source+'\nwatchSettings',{chrome:{runtime,storage}})
+    watch(values=>results.push(values.threshold),()=>results.push('failed'))
+  }
+  start(undefined)
+  start({local:{},onChanged:{addListener(){throw Error('Extension context invalidated')}}})
+  assert.deepEqual(results,['failed','failed'])
+
+  let changed, resolveFirst
+  const first = new Promise(resolve=>resolveFirst=resolve)
+  let reads = 0
+  start({onChanged:{addListener(fn){changed=fn}},local:{get(){
+    return ++reads===1 ? first : Promise.resolve({threshold:74})
+  }}})
+  changed({threshold:{}},'local')
+  resolveFirst({threshold:90})
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.deepEqual(results,['failed','failed',74])
+  delete runtime.id
+  changed({autoSkip:{}},'local')
+  assert.equal(reads,2)
+  assert.equal(results.at(-1),'failed')
+}
 
 async function run() {
+  testEvidence()
+  await testSettings()
   const ctx = await chromium.launchPersistentContext('',{channel:'chromium',
     args:['--disable-extensions-except='+path,'--load-extension='+path]})
   try {
@@ -24,7 +112,7 @@ async function run() {
         return route.fulfill({headers,json:{data:{pages:[{page:1,cid:123456,duration:900}]}}})
       }
       if (url.includes('.xml')) {
-        const rows = [[710,'1305'],[712,'13：06秒'],[786,'感谢1306工程师'],[787,'谢谢工程师']]
+        const rows = [[708,'1305'],[710,'13：06秒'],[786,'感谢1306工程师'],[787,'谢谢工程师']]
         return route.fulfill({headers,body:'<i>'+rows.map(([t,s],i)=>
           '<d p="'+t+',1,0,0,0,0,'+(i+1)+'">'+s+'</d>').join('')+'</i>'})
       }
@@ -46,6 +134,13 @@ async function run() {
     await popup.getByText('重新读取').click()
     const box = p.locator('#dm-engineer')
     await box.waitFor()
+    await p.locator('video').evaluate(v=>v.currentTime=728)
+    await p.waitForTimeout(500)
+    assert.ok(await box.isVisible())
+    await p.locator('video').evaluate(v=>v.currentTime=731)
+    await box.waitFor({state:'detached'})
+    await p.locator('video').evaluate(v=>v.currentTime=711)
+    await box.waitFor()
     await popup.getByText('发现 1 处跳转提示').waitFor()
     const marker = p.locator('.dm-engineer-ranges i')
     await marker.waitFor()
@@ -55,7 +150,7 @@ async function run() {
     assert.ok(Math.abs(rect.width-824*76/900)<1)
     assert.ok(Math.abs(rect.x-28-824*710/900)<1)
     assert.equal(await marker.evaluate(el=>getComputedStyle(el).pointerEvents),'none')
-    await popup.getByText(/74 分/).waitFor()
+    await popup.getByText(/61 分/).waitFor()
     if (process.argv.includes('--capture')) {
       const panel = await popup.locator('body').screenshot()
       const player = await p.locator('#bilibili-player').screenshot({omitBackground:true})
@@ -101,20 +196,23 @@ async function run() {
     await p.waitForFunction(()=>document.querySelector('video').currentTime>711.8)
     assert.ok(await video.evaluate(v=>v.currentTime<715))
     await video.evaluate(v=>v.pause())
-    await popup.locator('#threshold').fill('74')
-    await popup.waitForFunction(async()=> (await chrome.storage.local.get('threshold')).threshold===74)
+    await popup.locator('#threshold').fill('61')
+    await popup.waitForFunction(async()=> (await chrome.storage.local.get('threshold')).threshold===61)
     await p.waitForTimeout(500)
     assert.ok(await video.evaluate(v=>v.currentTime<715))
     await video.evaluate(v=>v.play())
     const undo = p.getByText(/撤销/)
+    await p.waitForFunction(()=>document.querySelector('video').currentTime>=713)
+    assert.ok(await video.evaluate(v=>v.currentTime<714))
+    assert.ok(await box.isVisible())
     await undo.waitFor()
     assert.ok(await video.evaluate(v=>v.currentTime>=786))
     await undo.click()
     await p.waitForTimeout(650)
-    assert.ok(await video.evaluate(v=>v.currentTime<720))
+    assert.ok(await video.evaluate(v=>v.currentTime>=714 && v.currentTime<720))
     await popup.reload()
     await popup.waitForFunction(()=>document.querySelector('#auto').checked)
-    assert.equal(await popup.locator('#threshold').inputValue(),'74')
+    assert.equal(await popup.locator('#threshold').inputValue(),'61')
     console.log('Range, persistence, threshold, automatic skip and undo passed')
     console.log('Offline popup, retry, pause, resume and keyboard checks passed')
   } finally { await ctx.close() }

@@ -20,8 +20,10 @@ async function run(){
  await p.evaluate(()=>{const v=document.querySelector('video');v.currentTime=720;document.activeElement.blur()})
  const box=p.locator('#dm-engineer')
  const change=async u=>p.evaluate(u=>History.prototype.replaceState.call(history,null,'',u),u)
+ const switched=p.waitForRequest(r=>r.url().includes('/dm/web/seg.so?') &&
+   new URL(r.url()).searchParams.get('oid')!=='44365713209')
  await change('/list/watchlater?bvid=BV1MUCxzmEQy')
- await p.waitForRequest(r=>r.url().includes('oid=44356930824'))
+ await switched
  await change(url)
  await p.waitForTimeout(1200);console.log(await p.evaluate(()=>[location.href,document.querySelector('video').currentTime]));await box.waitFor({timeout:3000})
  console.log(p.url(),await box.locator('b').innerText())
