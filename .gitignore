@@ -2,6 +2,7 @@ node_modules/
 
 # 打包产物
 *.zip
+dist/
 
 # 调试与抓包产物
 *.bin
