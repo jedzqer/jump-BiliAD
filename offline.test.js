@@ -19,6 +19,19 @@ function testEvidence() {
   for (const [score,delay,until] of [[100,0,10],[85,0,10],[84,2,14],[60,2,14],[59,4,18],[0,4,18]])
     assert.deepEqual(timing({score,last:0,to:100}),{delay,until})
   const match = data=>detect(data.map(([at,text],i)=>anchor({at,text,user:(i+1).toString(16)})).filter(Boolean))[0]
+  const construction = [[90.421,'一分五八'],[91.643,'一分五十八工程施工中'],[99.26,'感谢金主']]
+  const constructionHit = match(construction)
+  assert.equal(constructionHit.to,118)
+  assert.equal(constructionHit.manualOnly,true)
+  assert.equal(constructionHit.score,59)
+  assert.equal(constructionHit.endCount,0)
+  assert.deepEqual(constructionHit.peaks,[])
+  assert.equal(match([...construction,[117,'欢迎回来']]).manualOnly,true)
+  assert.equal(match(construction.slice(0,2)),undefined)
+  assert.equal(match([construction[0],[91.643,'一分五十七工程施工中'],construction[2]]),undefined)
+  assert.equal(match([construction[0],[91.643,'一分五十八秒'],construction[2]]),undefined)
+  const constructionRows = construction.map(([at,text],i)=>anchor({at,text,user:i<2?'a':'b'}))
+  assert.deepEqual(detect(constructionRows),[])
   const titled = [[614.402,'1154'],[615.246,'11.53'],[617.687,'我是1154先生，你知道我为什么在这里'],
     [630.797,'这波接广也是很讽刺的'],[718.613,'谢谢你1154先生']]
   assert.equal(match(titled).to,714)

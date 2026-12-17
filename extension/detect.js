@@ -44,8 +44,15 @@ function anchor({at,text,user}) {
   const s = text.normalize('NFKC').replace(/[\s\u200b-\u200f]/g,'')
   if (/别跳|不要跳|假工程师|跳早了|跳过头|跳晚了|工程师.*(?:骗子|假的)/.test(s)) return {at,user,warning:true}
   if (/骗子|假的/.test(s)) return
-  const normalized = s.replace(/[零〇一二三四五六七八九]{3,5}/g, digits =>
-    [...digits].map(c=>Math.max(0,'零一二三四五六七八九'.indexOf(c))).join(''))
+  const digits = value => [...value].map(c=>Math.max(0,'零一二三四五六七八九'.indexOf(c))).join('')
+  const normalized = s.replace(/(?<![d零〇一二三四五六七八九十百千万两])([一二三四五六七八九]?十[一二三四五六七八九]?|[零〇一二三四五六七八九])分([一二三四五]?十[一二三四五六七八九]?|[零〇一二三四五][零〇一二三四五六七八九]|[零〇一二三四五六七八九])(?![d零〇一二三四五六七八九十百千万两])/g,
+    (_,minutes,seconds)=>{
+      const number = value => {
+        const [tens,ones] = value.split('十').map(digits)
+        return ones===undefined ? tens : (tens || '1') + (ones || '0')
+      }
+      return number(minutes)+'分'+number(seconds)
+    }).replace(/[零〇一二三四五六七八九]{3,5}/g,digits)
   const times = [...normalized.matchAll(/(?<!\d)(\d{1,3})[:分]([0-5]?\d)秒?(?!\d)|(?<![\d.])(\d{1,3})\.([0-5]\d)(?!\d|\.\d)|(?<!\d)(\d{1,3})([0-5]\d)(?!\d)/g)]
   if (times.length>1) return
   const m = times[0]
@@ -179,7 +186,8 @@ function detect(rows,heat) {
         sources.every(r=>(r.engineer || r.aviation) && Math.abs(r.to-target)<=1)
       const titleSupport = end?.titled && nearby.length && sources.some(r=>r.titled && r.to===end.to) &&
         sources.filter(r=>Math.abs(r.to-end.to)<=1).length>=2
-      if (engineers<2 && !heatSupport && !titleSupport) continue
+      const reportSupport = engineers && nearby.length && explicit.length>=2 && explicit.every(r=>r.to===target)
+      if (engineers<2 && !heatSupport && !titleSupport && !reportSupport) continue
       const phrases = new Map()
       for (const r of sorted) {
         if (!r.phrase || Math.abs(r.at-target)>4 || before.has(r.user) || nearby.some(a=>a.user===r.user)) continue
@@ -191,7 +199,7 @@ function detect(rows,heat) {
         after.clear()
         for (const [id,r] of repeated) after.set(id,r)
       } else {
-        if (!heatSupport && (!end?.engineer || end.to===null)) continue
+        if (!heatSupport && !reportSupport && (!end?.engineer || end.to===null)) continue
         indirect = false
         manualOnly = true
       }
