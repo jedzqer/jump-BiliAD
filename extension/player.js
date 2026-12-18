@@ -313,7 +313,7 @@
       label:stamp(h.at)+' → '+stamp(h.to)+' · '+h.score+' 分'+(h.unverified?' · 未验证报时':h.manualOnly?' · 仅手动跳转':h.assisted?' · 高能辅助':h.indirect?' · 间接佐证':' · 多人报时'),
       lines:['报时 '+h.sourceCount+' 人 · 广告讨论 '+h.contextCount+' 人 · 落点 '+h.endCount+' 人',
         ...(h.unverified ? ['落点未验证 · 最高 59 分'] : []),
-        ...(h.manualOnly ? ['落点确认不足 · 总分上限 59 · 仅手动跳转'] : []),
+        ...(h.manualOnly ? [h.endCount>=2 ? '两端数字匹配 · 总分上限 59 · 仅手动跳转' : '落点确认不足 · 总分上限 59 · 仅手动跳转'] : []),
         ...(h.numericCount ? ['其中纯数字报时 '+h.numericCount+' 人'+(h.numericCount===h.sourceCount?' · 总分上限 59':'')] : []),
         ...(h.reactions ? ['多人集中提示转场 +2'] : []),
         ...(h.conflicts || h.objections ? ['不同落点 '+h.conflicts+' 人 · 劝阻 '+h.objections+' 人'] : []),

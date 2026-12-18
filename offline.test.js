@@ -8,6 +8,13 @@ require('./extension/settings')
 const {timing} = globalThis.biliDmSettings
 
 function testEvidence() {
+  const embedded = [[118,'252消防员快点过来！'],[123,'前方251警员'],[171,'251警员有一颗金子般的心'],[173,'到站了２５１']]
+    .map(([at,text],index)=>anchor({at,text,user:String(index+1)}))
+  const [paired] = detect(embedded)
+  assert.deepEqual([paired.to,paired.sourceCount,paired.endCount,paired.manualOnly],[171,2,2,true])
+  assert.deepEqual(withReports(embedded,[]),[])
+  for (const change of [{user:'1'},{user:'3'},{to:172},{at:200}])
+    assert.deepEqual(detect([...embedded.slice(0,3),{...embedded[3],...change}]),[])
   const reports = [[41,'138工程'],[42,'0138']].map(([at,text],i)=>anchor({at,text,user:String(i+1)}))
   assert.deepEqual(detect(reports),[])
   for (const r of reports) assert.equal(withReports([r],[])[0].to,98)

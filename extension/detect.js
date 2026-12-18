@@ -71,6 +71,7 @@ function anchor({at,text,user}) {
   const phrase = !m && !ad && !confirm && /^(?!.*(.)\1\1)[一-龥]{4,12}$/.test(s) ? s : null
   const numeric = aviation || !!plain && /^\d+$/.test(m[0])
   if (start || confirm || phrase || (ad && !m)) return {at,text,user,to,start,confirm,ad,engineer,titled,phrase,numeric,aviation}
+  if (m && !m[3] && to-at>=-15 && to-at<=240) return {at,text,user,to,embedded:true,numeric:true}
 }
 
 function midpoint(list) {
@@ -165,6 +166,29 @@ function penalties(starts,warnings,before,at,to) {
 
 function detect(rows,heat) {
   const sorted = [...rows].sort((a,b)=>a.at-b.at)
+  const hits = detectReports(sorted,heat)
+  const landings = new Map()
+  for (const row of sorted) {
+    if (!(row.embedded || row.confirm) || row.to==null || row.at<row.to-4 || row.at>row.to+15) continue
+    if (!landings.has(row.to)) landings.set(row.to,new Set())
+    landings.get(row.to).add(row.user)
+  }
+  for (const [to,users] of landings) {
+    if (users.size<2 || hits.some(hit=>Math.abs(hit.to-to)<=4)) continue
+    const evidence = []
+    for (const row of sorted) {
+      if (row.warning || (row.ad && row.to===null && !row.confirm)) evidence.push(row)
+      else if ((row.start || row.embedded) && !row.aviation && Math.abs(row.to-to)<=1 && row.to-row.at>=6)
+        evidence.push({...row,start:true})
+      else if ((row.embedded || row.confirm) && row.to===to && row.at>=to-4 && row.at<=to+15)
+        evidence.push({...row,confirm:true,numeric:false})
+    }
+    hits.push(...detectReports(evidence,heat,to))
+  }
+  return hits
+}
+
+function detectReports(sorted,heat,matchedTime=null) {
   const reported = sorted.filter(r=>r.start)
   const starts = reported.filter(r=>!r.aviation || reported.some(other=>other.engineer &&
     other.user!==r.user && Math.abs(other.at-r.at)<=30 && Math.abs(other.to-r.to)<=1))
@@ -190,10 +214,11 @@ function detect(rows,heat) {
       }
     }
     const sources = [...before.values()]
+    if (matchedTime!==null && !sources.some(row=>row.to===matchedTime)) continue
     const explicit = sources.filter(r=>!r.numeric)
     const voters = explicit.length ? explicit : sources
     // Keep the evidence search centered until landing confirmations have voted.
-    const target = midpoint(voters.map(r=>r.to))
+    const target = matchedTime ?? midpoint(voters.map(r=>r.to))
     let peaks = matchPeaks(heat,first.at,target)
     if (!peaks.length && explicit.length) peaks = matchPeaks(heat,midpoint(sources.map(r=>r.at)),target)
     const assisted = before.size===1
@@ -215,7 +240,8 @@ function detect(rows,heat) {
     }
     const nearby = [...new Map(context.filter(r=>r.at>=first.at-8 && r.at<=target-5
       && !before.has(r.user) && !after.has(r.user)).map(r=>[r.user,r])).values()]
-    let indirect = after.size<2, manualOnly = false
+    let indirect = after.size<2, manualOnly = matchedTime!==null
+    if (manualOnly && (assisted || indirect)) continue
     if (assisted && (indirect || !nearby.length)) continue
     if (indirect) {
       const [end] = after.values()
@@ -245,7 +271,7 @@ function detect(rows,heat) {
     if (!nearby.length && !evidence.some(r=>r.ad || r.engineer || (r.confirm && r.to!==null))) continue
     const timed = evidence.filter(r=>r.to!==null && !r.numeric)
     const at = votedTime(voters,'at')
-    const to = votedTime(timed.length ? timed : sources,'to')
+    const to = matchedTime ?? votedTime(timed.length ? timed : sources,'to')
     if (at>=to-2) continue
     const {conflicts,conflictPenalty,objections} = penalties(starts,warnings,before,first.at,to)
     const reactions = engineers>0 && new Set(sorted.filter(r=>r.reaction && r.at>=first.at-3 &&
@@ -253,7 +279,7 @@ function detect(rows,heat) {
       !nearby.some(a=>a.user===r.user)).map(r=>r.user)).size>=3
     const score = confidence(before,after,nearby,peaks,indirect,conflictPenalty,objections,reactions,{manualOnly})
     const last = Math.max(...voters.map(r=>r.at))
-    const results = manualOnly ? tentative : hits
+    const results = manualOnly && matchedTime===null ? tentative : hits
     results.push({manualOnly,score,conflicts,objections,at,last,to,indirect,assisted,peaks,sourceCount:before.size,endCount:after.size,
       contextCount:nearby.length,numericCount:sources.length-explicit.length,reactions,
       examples:[...Array.from(before.values()).slice(0,2),...nearby.slice(0,1),...Array.from(after.values()).slice(0,2)]
