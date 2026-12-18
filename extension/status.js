@@ -1,8 +1,11 @@
 const auto = document.querySelector('#auto')
-const threshold = document.querySelector('#threshold')
-const output = document.querySelector('output')
 const error = document.querySelector('[role=alert]')
-function showThreshold() { output.value = threshold.value+' / 100' }
+const sliders = document.querySelectorAll('input[type=range]')
+for (const slider of sliders) {
+  const output = document.querySelector('output[for="'+slider.id+'"]')
+  slider.oninput = () => { output.value = slider.value+' / 100' }
+  slider.onchange = () => save({[slider.id]:slider.valueAsNumber})
+}
 const durations = document.querySelectorAll('input[type=number]')
 for (const input of durations) {
   const [min,max] = globalThis.biliDmSettings.limits[input.id]
@@ -55,9 +58,12 @@ function showSettings(values) {
     input.disabled = false
   }
   auto.checked = values.autoSkip
-  threshold.value = values.threshold
-  showThreshold()
-  auto.disabled = threshold.disabled = false
+  auto.disabled = false
+  for (const slider of sliders) {
+    slider.value = values[slider.id]
+    slider.oninput()
+    slider.disabled = false
+  }
 }
 globalThis.biliDmSettings.watchSettings(showSettings,()=>error.textContent='无法读取设置，请重新打开弹窗。')
 async function save(values) {
@@ -69,8 +75,6 @@ async function save(values) {
   }
 }
 auto.onchange = () => save({autoSkip:auto.checked})
-threshold.onchange = () => save({threshold:threshold.valueAsNumber})
-threshold.oninput = showThreshold
 
 const action = document.querySelector('header button')
 const evidence = document.querySelector('#evidence')

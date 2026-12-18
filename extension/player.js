@@ -1,7 +1,7 @@
 (() => {
   if (!globalThis.chrome?.runtime?.id) return
   let state, held = false
-  const {defaults,watchSettings,timing,keyNames} = globalThis.biliDmSettings
+  const {defaults,watchSettings,timing,keyNames,filterHits,canAutoSkip} = globalThis.biliDmSettings
   let settings = defaults
   const markers = new Map()
   function paintRanges(video,hits) {
@@ -67,12 +67,14 @@
   box.id = 'dm-engineer'
   box.style.cssText = 'position:absolute;right:18px;bottom:68px;z-index:2147483647;pointer-events:auto'
   const ui = box.attachShadow({mode:'open'})
-  ui.innerHTML = '<style>div{display:flex;align-items:center;background:#121823ed;border:1px solid #ffffff30;border-radius:12px;padding:6px;box-shadow:0 4px 20px #0003}button{background:none;border:none;color:white;font:14px/24px system-ui;cursor:pointer;padding:6px 9px}button:focus-visible{outline:2px solid white;border-radius:6px}button:hover{color:#ff98bd}b{color:#ff98bd}kbd{background:#ffffff24;border-radius:5px;padding:3px 6px}</style><div><button><kbd>回车</kbd> <span>跳过疑似广告</span> → <b></b></button><button aria-label="取消跳转" aria-keyshortcuts="Escape"><kbd>Esc</kbd> ×</button></div>'
+  ui.innerHTML = '<style>div{display:flex;align-items:center;background:#121823ed;border:1px solid #ffffff30;border-radius:12px;padding:6px;box-shadow:0 4px 20px #0003}button{background:none;border:none;color:white;font:14px/24px system-ui;cursor:pointer;padding:6px 9px}button:focus-visible{outline:2px solid white;border-radius:6px}button:hover{color:#ff98bd}b{color:#ff98bd}kbd{background:#ffffff24;border-radius:5px;padding:3px 6px}</style><div><button><kbd>回车</kbd> <span>跳过疑似广告</span> → <b></b></button><button aria-label="取消跳转" aria-keyshortcuts="X"><kbd>X</kbd> ×</button></div>'
   const buttons = ui.querySelectorAll('button')
   function updateUndoLabel() {
     undo.textContent = '↶ 撤销跳转 · 返回 '+stamp(undoFrom)+'　'+keyNames[settings.undoKey]
   }
   function applySettings(values) {
+    if (state && (settings.promptThreshold!==values.promptThreshold ||
+        settings.autoSkip!==values.autoSkip || settings.threshold!==values.threshold)) state.visibleHits = null
     settings = values
     const jump = [values.jumpKey,values.extraKey].filter(Boolean)
     const ariaKey = code=>code.startsWith('Key') || code.startsWith('Digit') ? keyNames[code] : code
@@ -133,7 +135,7 @@
     } catch(e) { if (!supplement) s.error = '备用弹幕读取失败 · '+e.message }
   }
   function visibleHits(s) {
-    return s.visibleHits ??= withReports(s.extra ? s.rows.concat(s.extra) : s.rows,s.hits)
+    return s.visibleHits ??= filterHits(withReports(s.extra ? s.rows.concat(s.extra) : s.rows,s.hits),settings)
   }
   function refreshHits(s) {
     s.visibleHits = null
@@ -198,6 +200,9 @@
   function accept(jump) {
     const hit = active()
     if (!hit) return
+    resolveHit(hit,jump)
+  }
+  function resolveHit(hit,jump) {
     state.ignored.push(hit.to)
     box.remove()
     if (jump) {
@@ -273,10 +278,16 @@
     if (!s.xml && index>1 && t%360<12 && !s.parts.has(index-1)) load(s,index-1)
     const candidates = hits.filter(h=>t>=h.at && t<h.to-2 && h.to<v.duration &&
       !s.ignored.some(x=>Math.abs(x-h.to)<=4))
-    const automatic = settings.autoSkip && Math.abs(v.duration-s.duration)<3 &&
-      candidates.length===1 && !candidates[0].manualOnly && candidates[0].score>=settings.threshold
+    const automatic = Math.abs(v.duration-s.duration)<3 &&
+      candidates.length===1 && canAutoSkip(candidates[0],settings)
     if (!automatic || v.seeking || !box.isConnected) s.pending = null
-    s.hit = automatic ? candidates[0] : candidates.find(h=>t<timing(h,settings).until)
+    if (automatic && candidates[0].score<settings.promptThreshold) {
+      s.hit = s.pending = null
+      box.remove()
+      if (!v.seeking && !v.paused && !v.ended && v.readyState>=2) resolveHit(candidates[0],true)
+      return
+    }
+    s.hit = automatic ? candidates[0] : candidates.find(h=>h.score>=settings.promptThreshold && t<timing(h,settings).until)
     if (!s.hit) return box.remove()
     const parent = playerArea(v)
     if (box.parentNode!==parent) parent.append(box)

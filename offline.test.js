@@ -2,12 +2,13 @@ const {chromium} = require('playwright')
 const assert = require('node:assert/strict')
 const path = require('node:path').resolve('extension')
 const fs = require('node:fs')
-const {anchor,detect,heatPeaks,withReports} = require('./extension/detect')
+const {anchor,detect,heatPeaks,withReports:mergeReports} = require('./extension/detect')
 
 require('./extension/settings')
-const {timing} = globalThis.biliDmSettings
+const {timing,filterHits} = globalThis.biliDmSettings
 
 function testEvidence() {
+  const withReports = (rows,hits)=>filterHits(mergeReports(rows,hits))
   const embedded = [[118,'252消防员快点过来！'],[123,'前方251警员'],[171,'251警员有一颗金子般的心'],[173,'到站了２５１']]
     .map(([at,text],index)=>anchor({at,text,user:String(index+1)}))
   const [paired] = detect(embedded)
@@ -17,13 +18,24 @@ function testEvidence() {
     assert.deepEqual(detect([...embedded.slice(0,3),{...embedded[3],...change}]),[])
   const reports = [[41,'138工程'],[42,'0138']].map(([at,text],i)=>anchor({at,text,user:String(i+1)}))
   assert.deepEqual(detect(reports),[])
-  for (const r of reports) assert.equal(withReports([r],[])[0].to,98)
+  assert.equal(withReports([reports[0]],[])[0].to,98)
   const [reportHit] = withReports(reports,[])
   assert.deepEqual([reportHit.at,reportHit.last,reportHit.to,reportHit.score,reportHit.sourceCount],[41,42,98,20,2])
   const reportScore = (...rows)=>withReports(rows,[])[0].score
   const [a,b] = reports
   const second = {...a,user:'2'}
-  assert.equal(reportScore(b),10)
+  // BV1cD1aztEzK
+  const number = anchor({at:0.583,text:'150',user:'1'})
+  assert.equal(number.to,110)
+  assert.deepEqual(withReports([number],[]),[])
+  assert.deepEqual(withReports([b,b],[]),[])
+  const pair = [b,{...b,user:'3'}]
+  assert.deepEqual(withReports(pair,[]),[])
+  assert.equal(filterHits(mergeReports(pair,[]),{promptThreshold:12})[0].score,12)
+  assert.equal(filterHits(mergeReports([number],[]),{promptThreshold:0})[0].score,10)
+  assert.deepEqual(withReports([], [{score:12},{score:13}]),[{score:13}])
+  const silent = {autoSkip:true,threshold:12,promptThreshold:18}
+  assert.deepEqual(filterHits([{score:11},{score:12},{score:12,manualOnly:true}],silent),[{score:12}])
   assert.equal(reportScore(a,a),18)
   assert.equal(reportScore(a,second),29)
   assert.equal(reportScore(a,second,anchor({at:42,text:'别跳',user:'3'})),13)
@@ -35,7 +47,7 @@ function testEvidence() {
   assert.deepEqual([majority.at,majority.to,majority.score],[41.8,102,28])
   assert.equal(reportScore(a,{...later,to:101}),24)
   assert.equal(reportScore(a,later,{...a,user:'3',to:96}),26)
-  assert.deepEqual(withReports(reports,[{to:98}]),[{to:98}])
+  assert.deepEqual(withReports(reports,[{to:98,score:18}]),[{to:98,score:18}])
   const flight = [[380.544,'747工程是辆好车'],[384.379,'永远的空中女皇747'],[402.117,'甲方大大催更']]
     .map(([at,text],i)=>anchor({at,text,user:String(i+1)}))
   const coarse = {step:21,peaks:[399,462]}
@@ -240,6 +252,17 @@ async function run() {
     assert.ok(Math.abs(rect.x-28-824*710/900)<1)
     assert.equal(await marker.evaluate(el=>getComputedStyle(el).pointerEvents),'none')
     await popup.getByText(/55 分/).waitFor()
+    const promptThreshold = popup.locator('#promptThreshold')
+    assert.equal(await promptThreshold.inputValue(),'13')
+    await promptThreshold.fill('56')
+    await box.waitFor({state:'detached'})
+    assert.equal(await p.locator('.dm-engineer-ranges').count(),0)
+    await popup.getByText('已读弹幕中暂无可靠提示').waitFor()
+    await promptThreshold.fill('55')
+    await marker.waitFor()
+    await box.waitFor()
+    await popup.getByText(/55 分/).waitFor()
+    await promptThreshold.fill('13')
     if (process.argv.includes('--capture')) {
       const panel = await popup.locator('body').screenshot()
       const player = await p.locator('#bilibili-player').screenshot({omitBackground:true})
@@ -280,7 +303,10 @@ async function run() {
     assert.deepEqual(await popup.locator('tr:has(td) th').allTextContents(),['100–85 分','84–60 分','59–30 分','29–0 分'])
     await p.evaluate(()=>history.replaceState(null,'','/video/BVmanual/'))
     await box.waitFor()
+    assert.equal(await popup.locator('#cancelKey').inputValue(),'KeyX')
     await p.keyboard.press('Escape')
+    assert.ok(await box.isVisible())
+    await p.keyboard.press('x')
     await box.waitFor({state:'detached'})
     await p.waitForTimeout(550)
     assert.equal(await box.count(),0)
@@ -309,6 +335,21 @@ async function run() {
     await undo.click()
     await p.waitForTimeout(650)
     assert.ok(await video.evaluate(v=>v.currentTime>=713 && v.currentTime<720))
+    await video.evaluate(v=>{v.pause(); v.currentTime=711})
+    await promptThreshold.fill('56')
+    await p.evaluate(()=>history.replaceState(null,'','/video/BVsilent/'))
+    await popup.getByText(/55 分/).waitFor()
+    await p.waitForTimeout(650)
+    assert.equal(await box.count(),0)
+    assert.ok(await marker.isVisible())
+    assert.equal(await video.evaluate(v=>v.currentTime),711)
+    await video.evaluate(v=>v.play())
+    await undo.waitFor({timeout:1800})
+    assert.equal(await box.count(),0)
+    assert.ok(await video.evaluate(v=>v.currentTime>=786))
+    await undo.click()
+    await promptThreshold.fill('13')
+    await popup.waitForFunction(async()=> (await chrome.storage.local.get('promptThreshold')).promptThreshold===13)
     await popup.reload()
     await popup.waitForFunction(()=>document.querySelector('#auto').checked)
     assert.equal(await popup.locator('#threshold').inputValue(),'55')

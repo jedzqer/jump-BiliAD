@@ -14,10 +14,13 @@
   <main>
     <fieldset>
       <legend>跳转设置</legend>
+      <label for="promptThreshold">广告提示下限 <output for="promptThreshold"></output></label>
+      <input id="promptThreshold" type="range" min="0" max="100" disabled>
+      <p>达到此分数时显示跳转提示。橙色区间表示可提示或可自动跳转的片段。</p>
       <label>自动跳转 <input type="checkbox" id="auto" disabled></label>
-      <label for="threshold">置信度下限 <output for="threshold"></output></label>
+      <label for="threshold">自动跳转下限 <output for="threshold"></output></label>
       <input id="threshold" type="range" min="0" max="100" disabled>
-      <p>橙色表示疑似广告。评分达到下限时可自动跳转，低于下限仍会提示。评分不代表准确率。</p>
+      <p>仅达到自动跳转下限时，保留橙色区间，直接跳过，不显示提示或倒计时。跳转后仍可撤销。</p>
       <details>
         <summary>跳转与提示时长（秒）</summary>
         <table>
